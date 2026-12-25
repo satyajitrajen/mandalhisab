@@ -29,6 +29,11 @@ function openCopy(string $dsn): PDO
                 throw new RuntimeException();
             }
         }
+        // Even a read-only connection can create sidecars for a closed WAL
+        // database. Require rollback journal read/write versions before PDO.
+        if (file_get_contents($path, false, null, 18, 2) !== "\x01\x01") {
+            throw new RuntimeException();
+        }
         // PHP 8.4 introduced driver-specific PDO classes.
         if (PHP_VERSION_ID >= 80400) {
             $options[Pdo\Sqlite::ATTR_OPEN_FLAGS] = Pdo\Sqlite::OPEN_READONLY;
@@ -119,7 +124,19 @@ function convertRow(array $row): array
                 $row[$field] = $value ?? '';
                 break;
             case 'registration_paid_through':
-                break; // Preserve nullable civil dates without timezone conversion.
+            case 'start_date':
+            case 'end_date':
+                if ($field === 'registration_paid_through' && $value === null) {
+                    break;
+                }
+                // Laravel may persist a date cast at midnight on SQLite.
+                if (!is_string($value)
+                    || !preg_match('~\A([0-9]{4})-([0-9]{2})-([0-9]{2})(?: 00:00:00)?\z~', $value, $date)
+                    || !checkdate((int) $date[2], (int) $date[3], (int) $date[1])) {
+                    throw new RuntimeException();
+                }
+                $row[$field] = substr($value, 0, 10);
+                break;
             default:
                 if ($value === null) {
                     throw new RuntimeException();

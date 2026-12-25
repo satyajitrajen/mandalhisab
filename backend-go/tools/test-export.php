@@ -48,10 +48,10 @@ INSERT INTO users VALUES
 ('u2','Deleted',NULL,NULL,NULL,'$2y$04$ux6rQZVxfbQKLy9ntFtxWO9jbOBZX8Dw/marCOA4Rj9aaI6RYyQzW',NULL,'en','2024-02-29 23:59:59',NULL),
 ('001','संकलक','collector','0123456789',NULL,'$2y$04$ux6rQZVxfbQKLy9ntFtxWO9jbOBZX8Dw/marCOA4Rj9aaI6RYyQzW',
  '$2y$04$VZgDjhqG.UU/cdBqIsBlpuFe9UKORI8EDCk4YVUYP8DiUQcjKUSVu','mr',NULL,'excluded-field');
-INSERT INTO mandals VALUES ('m1','गणेश','0123456789','2028-02-29',NULL),('m2','Old',NULL,NULL,'2024-01-01 00:00:00');
+INSERT INTO mandals VALUES ('m1','गणेश','0123456789','2028-02-29 00:00:00',NULL),('m2','Old',NULL,NULL,'2024-01-01 00:00:00');
 INSERT INTO mandal_members VALUES ('a','m1','001','COLLECTOR',1,1), ('b','m2','001','MEMBER',0,0);
 INSERT INTO festivals VALUES
-('f1','m1','Locked',2026,'2026-09-01','2026-09-10','COMPLETED',NULL,10000.51,-0.05),
+('f1','m1','Locked',2026,'2026-09-01 00:00:00','2026-09-10 00:00:00','COMPLETED',NULL,10000.51,-0.05),
 ('f2','m1','New',2027,'2027-09-01','2027-09-10','UPCOMING','Future',0,0),
 ('f3','m1','Unlocked',2025,'2025-09-01','2025-09-10','COMPLETED',NULL,0,0);
 INSERT INTO final_hisab_audits VALUES ('f1',1,'excluded-field'),('f3',0,NULL);
@@ -79,27 +79,40 @@ check(array_column($data['mandal_members'], 'is_active') === [true, false]
 check(array_column($data['festivals'], 'is_locked') === [true, false, false], 'audit lock, missing audit, explicit unlock');
 $festival = $data['festivals'][0];
 check($festival['year'] === '2026' && $festival['budget_goal'] === '10000.51'
-    && $festival['opening_balance'] === '-0.05' && $festival['start_date'] === '2026-09-01', 'festival types');
+    && $festival['opening_balance'] === '-0.05' && $festival['start_date'] === '2026-09-01'
+    && $festival['end_date'] === '2026-09-10', 'festival types and normalized dates');
 runExport($dsn, $output, false);
 check(file_get_contents($output) === $json, 'no overwrite');
 runExport($dsn, "$dir/repeat.json", true);
 check(file_get_contents("$dir/repeat.json") === $json, 'repeatable bytes');
 check(hash_file('sha256', $path) === $before, 'unchanged copy');
 
-chmod($path, 0600);
-$db = new PDO($dsn);
-$db->exec("UPDATE final_hisab_audits SET is_locked = NULL WHERE festival_id = 'f1'");
-$db = null;
-chmod($path, 0400);
-runExport($dsn, "$dir/invalid.json", false);
-check(!file_exists("$dir/invalid.json"), 'invalid lock rejected');
-
-chmod($path, 0600);
-$db = new PDO($dsn);
-$db->exec("UPDATE final_hisab_audits SET is_locked = 1 WHERE festival_id = 'f1'");
-$db->exec("UPDATE users SET password = 'plaintext-must-never-be-exported' WHERE id = '001'");
-$db = null;
-chmod($path, 0400);
-runExport($dsn, "$dir/invalid-hash.json", false);
-check(!file_exists("$dir/invalid-hash.json"), 'plaintext rejected');
+// Each invalid input is independent. Closing the WAL copy leaves only its main file.
+foreach ([
+    'wal' => 'PRAGMA journal_mode = WAL',
+    'invalid-lock' => "UPDATE final_hisab_audits SET is_locked = NULL WHERE festival_id = 'f1'",
+    'plaintext' => "UPDATE users SET password = 'plaintext-must-never-be-exported' WHERE id = '001'",
+    'infinity' => "UPDATE mandals SET registration_paid_through = 'infinity'",
+    'invalid-leap-day' => "UPDATE mandals SET registration_paid_through = '2027-02-29 00:00:00'",
+    'relative' => "UPDATE festivals SET start_date = 'tomorrow'",
+    'zero-year' => "UPDATE festivals SET start_date = '0000-01-01'",
+    'invalid-day' => "UPDATE festivals SET end_date = '2027-04-31'",
+    'not-midnight' => "UPDATE festivals SET end_date = '2027-09-10 00:00:01'",
+    'null-date' => 'UPDATE festivals SET end_date = NULL',
+] as $label => $sql) {
+    $invalid = "$dir/$label.sqlite";
+    copy($path, $invalid);
+    chmod($invalid, 0600);
+    $db = new PDO("sqlite:$invalid");
+    $db->exec($sql);
+    $db = null;
+    chmod($invalid, 0400);
+    if ($label === 'wal') {
+        check(file_get_contents($invalid, false, null, 18, 2) === "\x02\x02", 'WAL fixture header');
+    }
+    check(glob("$invalid-*") === [], "no sidecars before $label");
+    runExport("sqlite:$invalid", "$dir/invalid.json", false);
+    check(glob("$invalid-*") === [], "no sidecars after $label");
+    check(!file_exists("$dir/invalid.json"), "$label rejected");
+}
 echo "SQLite export tests passed\n";

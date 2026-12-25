@@ -17,10 +17,12 @@ The importer rejects a changed snapshot under the same key.
 
 ## SQLite
 
-Use a standalone backup, closed and checkpointed with no WAL, shared memory or
-journal sidecars. The input must be a regular file with all write bits removed.
-The exporter also opens SQLite read-only, sets query-only mode and starts a
-read transaction. Use UTC deletion timestamps in `YYYY-MM-DD HH:MM:SS` format.
+Use a closed, standalone backup in rollback journal mode with no WAL, shared
+memory or journal sidecars. The input must be a regular file with all write
+bits removed. Even a checkpointed WAL-mode copy without sidecars is rejected
+before SQLite opens it, because a read-only connection can create sidecars.
+The exporter opens accepted files read-only, sets query-only mode and starts
+a read transaction. Use UTC deletion timestamps in `YYYY-MM-DD HH:MM:SS` format.
 
 ```sh
 php tools/export-identity.php --offline-copy \
@@ -54,6 +56,9 @@ counts and rejects unresolved references or conflicting login identifiers.
   `mandal_members` and `festivals`. It retains deleted records, inactive
   memberships and nullable registration dates. It requires the yearly
   registration and soft-delete migrations. Deletion instants are UTC.
+- Registration and festival dates must be valid calendar dates in
+  `YYYY-MM-DD` or Laravel's SQLite `YYYY-MM-DD 00:00:00` form. The exporter
+  emits `YYYY-MM-DD` without timezone conversion. Only registration may be null.
 - A missing `final_hisab_audits` row means unlocked. An existing row must
   contain 0 or 1. Only the current flag is exported. Signed reports, audit
   history, registration transactions, financial records, attachments,
