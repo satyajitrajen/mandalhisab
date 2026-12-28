@@ -7,7 +7,7 @@
     
     <!-- Open Graph for rich link previews in WhatsApp & Social Media -->
     <meta property="og:title" content="🚩 {{ $mandalName }} - अधिकृत वर्गणी पावती" />
-    <meta property="og:description" content="वर्गणीदार: {{ $donorName }} | रक्कम: ₹{{ number_format($amount, 0) }} ({{ $amountInWordsMarathi }}) | पावती क्र: {{ $receiptNumber }}" />
+    <meta property="og:description" content="वर्गणीदार: {{ $donorName }} | रक्कम: {{ \App\Support\Rupees::format($amount) }} ({{ $amountInWordsMarathi }}) | पावती क्र: {{ $receiptNumber }}" />
     <meta property="og:type" content="article" />
     <meta property="og:site_name" content="मंडळ हिशोब (MandalHishob)" />
     
@@ -412,7 +412,7 @@
         <!-- Amount Box -->
         <div class="amount-card">
             <div class="amount-label">जमा वर्गणी रक्कम (RECEIVED AMOUNT)</div>
-            <div class="amount-number">₹{{ number_format($amount, 0) }}</div>
+            <div class="amount-number">{{ \App\Support\Rupees::format($amount) }}</div>
             <div class="amount-words">अक्षरी: {{ $amountInWordsMarathi }}</div>
             <div class="amount-words" style="font-size: 10.5px; opacity: 0.85;">(In Words: {{ $amountInWordsEnglish }})</div>
         </div>
@@ -474,7 +474,7 @@
 
 <script>
     function shareReceipt() {
-        const text = "🚩 {{ $mandalName }} 🚩\n{{ $festivalName }} • वर्गणी पावती\n\nवर्गणीदार: {{ $donorName }}\nरक्कम: ₹{{ number_format($amount, 0) }} ({{ $amountInWordsMarathi }})\nपावती क्र: {{ $receiptNumber }}\n\n🔗 अधिकृत पावती लिंक:\n" + window.location.href;
+        const text = "🚩 {{ $mandalName }} 🚩\n{{ $festivalName }} • वर्गणी पावती\n\nवर्गणीदार: {{ $donorName }}\nरक्कम: {{ \App\Support\Rupees::format($amount) }} ({{ $amountInWordsMarathi }})\nपावती क्र: {{ $receiptNumber }}\n\n🔗 अधिकृत पावती लिंक:\n" + window.location.href;
         
         if (navigator.share) {
             navigator.share({

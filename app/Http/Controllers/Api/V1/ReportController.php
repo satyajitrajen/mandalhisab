@@ -7,12 +7,14 @@ use App\Enums\ExpenseStatus;
 use App\Enums\MemberRole;
 use App\Enums\PaymentMode;
 use App\Models\Festival;
+use App\Models\FestivalBalance;
 use App\Models\FinalHisabAudit;
 use App\Models\MandalMember;
 use App\Models\User;
 use App\Services\CacheKeyService;
 use App\Services\FestivalFinancials;
 use App\Services\NotificationService;
+use App\Support\Rupees;
 use App\Traits\ApiResponse;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -251,9 +253,11 @@ class ReportController
 
         $total = (float) $query->sum('amount');
         $rows = $byPaymentMode->map(fn ($row) => [
-            'label' => $row['paymentMode'],
+            'code' => $row['paymentMode'],
+            'label' => $this->words($row['paymentMode']),
             'amount' => $row['total'],
-            'pending' => $row['count'].' receipts',
+            'count' => $row['count'],
+            'pending' => $this->counted($row['count'], 'receipt'),
         ])->values();
 
         return $this->success([
@@ -275,16 +279,6 @@ class ReportController
             $query->whereDate('date', '<=', $endDate);
         }
 
-        $byCategory = $query->clone()
-            ->select('category', DB::raw('SUM(amount) as total'), DB::raw('COUNT(*) as count'))
-            ->groupBy('category')
-            ->get()
-            ->map(fn ($row) => [
-                'category' => $row->category->value,
-                'total' => (float) $row->total,
-                'count' => (int) $row->count,
-            ]);
-
         $byStatus = $query->clone()
             ->select('status', DB::raw('SUM(amount) as total'), DB::raw('COUNT(*) as count'))
             ->groupBy('status')
@@ -295,39 +289,60 @@ class ReportController
                 'count' => (int) $row->count,
             ]);
 
-        $total = (float) $query->sum('amount');
+        // Only paid bills are spent money, as on every other page. What is
+        // still owed is reported beside it, never added to it.
+        $byCategory = $query->clone()
+            ->select('category', 'status', DB::raw('SUM(amount) as total'), DB::raw('COUNT(*) as count'))
+            ->groupBy('category', 'status')
+            ->get()
+            ->groupBy(fn ($row) => $row->category->value)
+            ->map(function ($rows, $category) {
+                $paid = $rows->filter(fn ($row) => $row->status === ExpenseStatus::PAID);
+
+                return [
+                    'category' => $category,
+                    'total' => (float) $paid->sum('total'),
+                    'unpaid' => (float) $rows->sum('total') - (float) $paid->sum('total'),
+                    'count' => (int) $rows->sum('count'),
+                ];
+            })
+            ->values();
+
         $rows = $byCategory->map(fn ($row) => [
-            'label' => $row['category'],
+            'code' => $row['category'],
+            'label' => $this->words($row['category']),
             'amount' => $row['total'],
-            'pending' => $row['count'].' bills',
+            'count' => $row['count'],
+            'unpaid' => $row['unpaid'],
+            'pending' => $this->counted($row['count'], 'bill')
+                .($row['unpaid'] > 0 ? ' · '.Rupees::format($row['unpaid']).' to be paid' : ''),
         ])->values();
 
         return $this->success([
-            'totalAmount' => $total,
+            'totalAmount' => (float) $byCategory->sum('total'),
+            'unpaidAmount' => (float) $byCategory->sum('unpaid'),
             'byCategory' => $byCategory,
             'byStatus' => $byStatus,
             'rows' => $rows,
         ], 'Expense summary retrieved');
     }
 
+    /** "1 bill", "2 bills". */
+    protected function counted(int $count, string $noun): string
+    {
+        return $count.' '.$noun.($count === 1 ? '' : 's');
+    }
+
+    /** MURTI_DECORATION as "Murti decoration". */
+    protected function words(string $code): string
+    {
+        return $code === 'UPI' ? $code : ucfirst(strtolower(str_replace('_', ' ', $code)));
+    }
+
     protected function fundSummary(Festival $festival)
     {
-        $varganiQuery = $festival->varganiEntries()->where('is_cancelled', false);
-        $cashTotal = (float) $varganiQuery->clone()->where('payment_mode', PaymentMode::CASH)->sum('amount');
-        $upiTotal = (float) $varganiQuery->clone()->where('payment_mode', PaymentMode::UPI)->sum('amount');
-        $bankTotal = (float) $varganiQuery->clone()->whereIn('payment_mode', [PaymentMode::CHEQUE, PaymentMode::NET_BANKING])->sum('amount');
-
-        $cashExpenses = (float) $festival->expenseEntries()
-            ->where('status', ExpenseStatus::PAID)
-            ->where('payment_mode', PaymentMode::CASH)
-            ->sum('amount');
-
-        $cashHandedOver = (float) $festival->cashHandovers()
-            ->where('status', 'VERIFIED_ACCEPTED')
-            ->sum('amount');
-
-        $cashCollectors = max(0, $cashTotal - $cashHandedOver - $cashExpenses);
-        $cashTreasurer = $cashHandedOver;
+        $balance = FestivalBalance::forFestival($festival->id);
+        $totals = $this->financials->forFestival($festival);
 
         $bankAccounts = $festival->bankAccounts()
             ->where('is_active', true)
@@ -338,38 +353,41 @@ class ReportController
                 'balance' => (float) $a->balance,
             ]);
 
+        // The same ledger as Cash & Bank, so the two pages always agree.
         $buckets = [
-            [
-                'bucket' => 'CASH_TREASURER',
-                'balance' => $cashTreasurer,
-            ],
-            [
-                'bucket' => 'CASH_COLLECTORS',
-                'balance' => $cashCollectors,
-            ],
-            [
-                'bucket' => 'BANK',
-                'balance' => $bankTotal,
-                'accounts' => $bankAccounts,
-            ],
-            [
-                'bucket' => 'UPI',
-                'balance' => $upiTotal,
-            ],
+            ['bucket' => 'CASH_TREASURER', 'balance' => (float) $balance->cash_treasurer],
+            ['bucket' => 'CASH_COLLECTORS', 'balance' => (float) $balance->cash_collectors],
+            ['bucket' => 'BANK', 'balance' => (float) $balance->bank, 'accounts' => $bankAccounts],
+            ['bucket' => 'UPI', 'balance' => (float) $balance->upi],
+        ];
+        $labels = [
+            'CASH_TREASURER' => 'Cash with treasurer',
+            'CASH_COLLECTORS' => 'Cash with collectors',
+            'BANK' => 'Bank',
+            'UPI' => 'UPI',
         ];
 
-        $totalCollected = $cashTotal + $upiTotal + $bankTotal;
         $rows = collect($buckets)->map(fn ($bucket) => [
-            'label' => $bucket['bucket'],
+            'code' => $bucket['bucket'],
+            'label' => $labels[$bucket['bucket']],
             'amount' => $bucket['balance'],
-        ])->values();
+        ]);
+        // The opening balance is not assigned to any of these places.
+        if ($totals['opening_balance'] != 0.0) {
+            $rows->prepend([
+                'code' => 'OPENING_BALANCE',
+                'label' => 'Opening balance',
+                'amount' => $totals['opening_balance'],
+            ]);
+        }
 
         return $this->success([
             'buckets' => $buckets,
-            'totalAmount' => $totalCollected,
-            'totalCollected' => $totalCollected,
-            'totalExpenses' => $cashExpenses + (float) $festival->expenseEntries()->where('status', ExpenseStatus::PAID)->whereIn('payment_mode', [PaymentMode::UPI, PaymentMode::CHEQUE, PaymentMode::NET_BANKING])->sum('amount'),
-            'rows' => $rows,
+            'openingBalance' => $totals['opening_balance'],
+            'totalAmount' => (float) $rows->sum('amount'),
+            'totalCollected' => $totals['vargani_total'],
+            'totalExpenses' => $totals['paid_expenses'],
+            'rows' => $rows->values(),
         ], 'Fund summary retrieved');
     }
 
@@ -420,7 +438,9 @@ class ReportController
         $rows = $activity->map(fn ($row) => [
             'label' => $row['name'] ?? 'Member',
             'amount' => $row['varganiSum'],
-            'pending' => $row['role'].' · '.$row['varganiCount'].' receipts',
+            'role' => $row['role'],
+            'count' => $row['varganiCount'],
+            'pending' => $this->words($row['role']).' · '.$this->counted($row['varganiCount'], 'receipt'),
         ])->values();
 
         return $this->success([
@@ -462,10 +482,10 @@ class ReportController
                 'net' => $income - $expenses,
             ],
             'rows' => [
-                ['label' => 'Vargani', 'amount' => $vargani],
-                ['label' => 'Other income', 'amount' => $other],
-                ['label' => 'Expenses', 'amount' => $expenses],
-                ['label' => 'Net', 'amount' => $income - $expenses],
+                ['code' => 'VARGANI', 'label' => 'Vargani', 'amount' => $vargani],
+                ['code' => 'OTHER_INCOME', 'label' => 'Other income', 'amount' => $other],
+                ['code' => 'EXPENSES', 'label' => 'Expenses', 'amount' => $expenses],
+                ['code' => 'NET', 'label' => 'Net', 'amount' => $income - $expenses],
             ],
         ], 'Income vs expense retrieved');
     }
@@ -481,7 +501,10 @@ class ReportController
                 'label' => 'Book '.$book->book_number,
                 'amount' => $used,
                 'pending' => ($book->assignedTo?->full_name ?? 'Unassigned')
-                    .' · '.($book->status?->value ?? ''),
+                    .' · '.$this->words($book->status?->value ?? ''),
+                'code' => 'BOOK',
+                'bookNumber' => $book->book_number,
+                'status' => $book->status?->value,
                 'used' => $used,
                 'available' => max(0, $range - $used),
                 'assignedTo' => $book->assignedTo?->full_name,

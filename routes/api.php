@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\ApplePaymentController;
 use App\Http\Controllers\Api\V1\AppUpdateController;
 use App\Http\Controllers\Api\V1\AreaController;
 use App\Http\Controllers\Api\V1\AuthController;
@@ -36,6 +37,9 @@ Route::prefix('v1')->group(function () {
     Route::get('public/receipts/{receiptId}', [VarganiController::class, 'publicReceipt'])->middleware('rate.limit');
     Route::post('public/account-deletion-request', [AuthController::class, 'publicAccountDeletionRequest']);
 
+    // App Store Server Notifications V2 (Apple cannot send a JWT)
+    Route::post('payments/apple/webhook', [ApplePaymentController::class, 'webhook'])->middleware('rate.limit');
+
     // Auth (public, rate-limited 5/min/IP via rate.limit)
     Route::middleware('rate.limit')->group(function () {
         Route::post('auth/register', [AuthController::class, 'register']);
@@ -49,6 +53,7 @@ Route::prefix('v1')->group(function () {
     Route::middleware(['jwt.auth', 'tenant.scope', 'rate.limit'])->group(function () {
         Route::post('payments/create-order', [PaymentController::class, 'createOrder']);
         Route::post('payments/verify', [PaymentController::class, 'verify']);
+        Route::post('payments/apple/verify', [ApplePaymentController::class, 'verify']);
     });
 
     // Protected
@@ -119,8 +124,8 @@ Route::prefix('v1')->group(function () {
         // Reads are ADMIN/TREASURER only (matches controller checks)
         Route::get('festivals/{festival}/funds/summary', [FundController::class, 'summary'])->middleware('role:ADMIN,TREASURER');
         Route::get('festivals/{festival}/funds/money-trail', [FundController::class, 'moneyTrail'])->middleware('role:ADMIN,TREASURER');
-        Route::get('festivals/{festival}/funds/handovers', [FundController::class, 'indexHandovers'])->middleware('role:ADMIN,TREASURER');
-        Route::get('funds/handovers/{handover}', [FundController::class, 'showHandover'])->middleware('role:ADMIN,TREASURER');
+        Route::get('festivals/{festival}/funds/handovers', [FundController::class, 'indexHandovers']); // others see only their own
+        Route::get('funds/handovers/{handover}', [FundController::class, 'showHandover']); // others see only their own
         Route::get('festivals/{festival}/funds/bank-accounts', [FundController::class, 'indexBankAccounts'])->middleware('role:ADMIN,TREASURER');
         Route::get('festivals/{festival}/other-income', [FundController::class, 'indexOtherIncome'])->middleware('role:ADMIN,TREASURER');
 
@@ -141,7 +146,8 @@ Route::prefix('v1')->group(function () {
         Route::get('mandals/{mandal}/members/{member}/financial-summary', [MemberController::class, 'financialSummary']);
         Route::post('mandals/{mandal}/members/{member}/deactivate', [MemberController::class, 'deactivate'])->middleware('idempotency');
         Route::post('mandals/{mandal}/members/{member}/reactivate', [MemberController::class, 'reactivate'])->middleware('idempotency');
-        Route::post('mandals/{mandal}/members/{member}/reset-login', [MemberController::class, 'resetLogin'])->middleware('idempotency');
+        // Not idempotent: that would keep the new password in the database.
+        Route::post('mandals/{mandal}/members/{member}/reset-login', [MemberController::class, 'resetLogin']);
 
         // Reports (specific routes must come before generic {reportType})
         Route::get('festivals/{festival}/reports/overview', [ReportController::class, 'overview']);

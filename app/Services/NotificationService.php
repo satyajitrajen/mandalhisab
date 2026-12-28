@@ -13,6 +13,7 @@ use App\Models\MandalMember;
 use App\Models\Notification;
 use App\Models\User;
 use App\Models\VarganiEntry;
+use App\Support\Rupees;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -66,7 +67,7 @@ class NotificationService
             body: sprintf(
                 '%s paid %s (receipt #%s).',
                 $entry->donor_name,
-                $this->rupees((float) $entry->amount),
+                Rupees::format((float) $entry->amount),
                 $entry->receipt_number
             ),
             type: NotificationType::VARGANI_CREATED,
@@ -91,7 +92,7 @@ class NotificationService
             body: sprintf(
                 '%s — %s%s.',
                 $expense->title,
-                $this->rupees((float) $expense->amount),
+                Rupees::format((float) $expense->amount),
                 $paidTo
             ),
             type: NotificationType::EXPENSE_CREATED,
@@ -115,7 +116,7 @@ class NotificationService
             body: sprintf(
                 '%s submitted %s for verification.',
                 $this->userName($handover->from_user_id),
-                $this->rupees((float) $handover->amount)
+                Rupees::format((float) $handover->amount)
             ),
             type: NotificationType::HANDOVER_INITIATED,
             referenceId: $handover->id,
@@ -139,8 +140,8 @@ class NotificationService
             festivalId: (string) $handover->festival_id,
             title: $accepted ? 'Cash Handover Approved' : 'Cash Handover Rejected',
             body: $accepted
-                ? sprintf('%s accepted %s cash collection.', $verifier, $this->rupees((float) $handover->amount))
-                : sprintf('%s rejected the %s handover.', $verifier, $this->rupees((float) $handover->amount)),
+                ? sprintf('%s accepted %s cash collection.', $verifier, Rupees::format((float) $handover->amount))
+                : sprintf('%s rejected the %s handover.', $verifier, Rupees::format((float) $handover->amount)),
             type: $accepted ? NotificationType::HANDOVER_APPROVED : NotificationType::HANDOVER_REJECTED,
             referenceId: $handover->id,
         );
@@ -289,14 +290,5 @@ class NotificationService
         }
 
         return User::query()->whereKey($userId)->value('full_name') ?: 'Member';
-    }
-
-    protected function rupees(float $amount): string
-    {
-        $formatted = fmod($amount, 1.0) === 0.0
-            ? number_format($amount, 0)
-            : number_format($amount, 2);
-
-        return '₹'.$formatted;
     }
 }

@@ -1314,6 +1314,7 @@ class ReactivateMember
                 new OA\Property(property: 'phone', type: 'string'),
                 new OA\Property(property: 'temporaryPassword', type: 'string'),
             ])),
+        new OA\Response(response: 403, description: 'The caller is not an admin, or this mandal did not create the login'),
     ],
 )]
 class ResetMemberLogin

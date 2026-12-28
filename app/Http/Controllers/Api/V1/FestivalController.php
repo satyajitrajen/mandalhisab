@@ -80,7 +80,7 @@ class FestivalController
     public function store(Request $request, $mandal)
     {
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['required', 'string', 'min:2', 'max:150'],
             'year' => ['required', 'string', 'size:4'],
             'startDate' => ['required', 'date'],
             'endDate' => ['required', 'date', 'after_or_equal:startDate'],
@@ -190,7 +190,7 @@ class FestivalController
         }
 
         $validated = $request->validate([
-            'name' => ['nullable', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'min:2', 'max:150'],
             'startDate' => ['nullable', 'date'],
             'endDate' => ['nullable', 'date', 'after_or_equal:startDate'],
             'budgetGoal' => ['nullable', 'numeric', 'min:0'],

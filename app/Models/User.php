@@ -80,16 +80,11 @@ class User extends Authenticatable implements JWTSubject
 
     public function getInitialsAttribute(): string
     {
-        $parts = explode(' ', $this->full_name);
-        $initials = '';
-        foreach ($parts as $part) {
-            if (! empty($part)) {
-                $initials .= strtoupper($part[0]);
-            }
-            if (strlen($initials) >= 2) {
-                break;
-            }
-        }
-        return $initials ?: 'U';
+        // Whole letters, not bytes: a cut Marathi letter is invalid UTF-8 and
+        // makes the entire JSON response fail.
+        $parts = preg_split('/\s+/u', (string) $this->full_name, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $initials = array_map(fn ($part) => mb_strtoupper(mb_substr($part, 0, 1)), array_slice($parts, 0, 2));
+
+        return implode('', $initials) ?: 'U';
     }
 }

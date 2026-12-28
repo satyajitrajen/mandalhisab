@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\MemberRole;
 use App\Enums\MoneyTrailType;
+use App\Enums\PaymentMode;
 use App\Models\BankAccount;
 use App\Models\CashHandover;
 use App\Models\Festival;
@@ -47,6 +48,17 @@ class FundController
                 'error' => ['code' => 'FORBIDDEN', 'message' => 'Only ADMIN or TREASURER can access fund data'],
             ], 403));
         }
+    }
+
+    /** Whether this person may see everyone's money, not only their own. */
+    protected function managesFunds(Festival $festival): bool
+    {
+        $role = MandalMember::where('mandal_id', $festival->mandal_id)
+            ->where('user_id', auth()->id())
+            ->where('is_active', true)
+            ->first()?->role;
+
+        return in_array($role, [MemberRole::ADMIN, MemberRole::SUPER_ADMIN, MemberRole::TREASURER], true);
     }
 
     protected function isHisabLocked(string $festivalId): bool
@@ -122,6 +134,7 @@ class FundController
                 'totalExpenses' => $totalExpenses,
                 'otherIncome' => (float) OtherIncome::where('festival_id', $festival)->sum('amount'),
                 'netBalance' => $totalFunds,
+                'openingBalance' => $summary['opening_balance'],
                 'cashInHand' => max(0, $buckets['cash_treasurer'] + $buckets['cash_collectors']),
                 'cashTreasurer' => $buckets['cash_treasurer'],
                 'cashCollectors' => $buckets['cash_collectors'],
@@ -193,7 +206,9 @@ class FundController
     public function indexHandovers(Request $request, $festival)
     {
         $festivalModel = Festival::findOrFail($festival);
-        $this->checkTreasurerOrAdmin($festivalModel);
+        $this->checkMember($festivalModel);
+        // A collector needs their own handovers to know what cash is left.
+        $onlyUser = $this->managesFunds($festivalModel) ? null : auth()->id();
 
         $validated = $request->validate([
             'status' => ['nullable', 'in:PENDING_APPROVAL,VERIFIED_ACCEPTED,REJECTED'],
@@ -205,11 +220,13 @@ class FundController
             'status' => $validated['status'] ?? null,
             'page' => $validated['page'] ?? 1,
             'limit' => $validated['limit'] ?? 20,
+            'user' => $onlyUser,
         ]));
         $cacheKey = CacheKeyService::fundsHandovers($festival, $paramsHash);
 
-        return CacheKeyService::remember($cacheKey, CacheKeyService::TTL_FUNDS_HANDOVERS, function () use ($festival, $festivalModel, $validated) {
-            $query = CashHandover::where('festival_id', $festival);
+        return CacheKeyService::remember($cacheKey, CacheKeyService::TTL_FUNDS_HANDOVERS, function () use ($festival, $festivalModel, $validated, $onlyUser) {
+            $query = CashHandover::where('festival_id', $festival)
+                ->when($onlyUser, fn ($q) => $q->where('from_user_id', $onlyUser));
 
             if (! empty($validated['status'])) {
                 $query->where('status', $validated['status']);
@@ -394,7 +411,11 @@ class FundController
             return $this->error('NOT_FOUND', 'Handover not found', 404);
         }
 
-        $this->checkTreasurerOrAdmin($handoverModel->festival);
+        if ($handoverModel->from_user_id === auth()->id()) {
+            $this->checkMember($handoverModel->festival);
+        } else {
+            $this->checkTreasurerOrAdmin($handoverModel->festival);
+        }
 
         $statusStr = $handoverModel->status instanceof \BackedEnum ? $handoverModel->status->value : (string) $handoverModel->status;
         $roles = $this->mandalRolesByUser($handoverModel->festival, [$handoverModel->from_user_id, $handoverModel->to_user_id]);
@@ -442,7 +463,7 @@ class FundController
             'status' => ['required', 'in:VERIFIED_ACCEPTED,REJECTED,accept,reject'],
             'pin' => ['nullable', 'string', 'digits:4'],
             'authMethod' => ['nullable', 'string', 'in:PIN,BIOMETRIC'],
-            'verificationNotes' => ['nullable', 'string'],
+            'verificationNotes' => ['nullable', 'string', 'max:250'],
         ]);
 
         $authMethod = $validated['authMethod'] ?? 'PIN';
@@ -525,10 +546,15 @@ class FundController
         $festivalModel = Festival::findOrFail($festival);
         $this->checkTreasurerOrAdmin($festivalModel);
 
+        // Same rules as the app's InputLimits.
+        $request->merge([
+            'accountNumber' => preg_replace('/\s+/', '', (string) $request->input('accountNumber')),
+            'ifscCode' => strtoupper(trim((string) $request->input('ifscCode'))),
+        ]);
         $validated = $request->validate([
-            'bankName' => ['required', 'string', 'max:255'],
-            'accountNumber' => ['required', 'string', 'max:50'],
-            'ifscCode' => ['required', 'string', 'max:20'],
+            'bankName' => ['required', 'string', 'min:2', 'max:100'],
+            'accountNumber' => ['required', 'string', 'regex:/^[0-9]{9,18}$/'],
+            'ifscCode' => ['required', 'string', 'regex:/^[A-Z]{4}0[A-Z0-9]{6}$/'],
             'accountType' => ['nullable', 'in:SAVINGS,CURRENT,FIXED_DEPOSIT'],
             'balance' => ['nullable', 'numeric', 'min:0'],
             'upiId' => ['nullable', 'string', 'max:100'],
@@ -579,7 +605,7 @@ class FundController
         }
 
         $validated = $request->validate([
-            'bankName' => ['nullable', 'string', 'max:255'],
+            'bankName' => ['nullable', 'string', 'min:2', 'max:100'],
             'ifscCode' => ['nullable', 'string', 'max:20'],
             'balance' => ['nullable', 'numeric', 'min:0'],
             'upiId' => ['nullable', 'string', 'max:100'],
@@ -692,11 +718,21 @@ class FundController
         $this->checkTreasurerOrAdmin($festivalModel);
 
         $validated = $request->validate([
-            'title' => ['required', 'string', 'max:255'],
+            'title' => ['required', 'string', 'max:150'],
             'amount' => ['required', 'numeric', 'min:0.01'],
             'date' => ['required', 'date'],
-            'notes' => ['nullable', 'string', 'max:500'],
+            'notes' => ['nullable', 'string', 'max:250'],
+            'paymentMode' => ['nullable', 'in:CASH,UPI,CHEQUE,NET_BANKING'],
         ]);
+
+        // Older apps do not say how it was paid; that has always meant cash.
+        $mode = PaymentMode::from($validated['paymentMode'] ?? 'CASH');
+        [$bucket, $by] = match ($mode) {
+            PaymentMode::CASH => ['cash_treasurer', 'Cash'],
+            PaymentMode::UPI => ['upi', 'UPI'],
+            PaymentMode::CHEQUE => ['bank', 'Cheque'],
+            PaymentMode::NET_BANKING => ['bank', 'Bank transfer'],
+        };
 
         $income = OtherIncome::create([
             'festival_id' => $festival,
@@ -707,15 +743,14 @@ class FundController
             'created_by_user_id' => auth()->id(),
         ]);
 
-        // Update balance ledger: other income defaults to cash_treasurer
         $balance = FestivalBalance::forFestival($festival);
-        $balance->addToBucket('cash_treasurer', (float) $validated['amount']);
+        $balance->addToBucket($bucket, (float) $validated['amount']);
 
         MoneyTrailEntry::create([
             'festival_id' => $festival,
             'type' => MoneyTrailType::OTHER_INCOME,
             'title' => $validated['title'],
-            'subtitle' => 'Other Income',
+            'subtitle' => 'Other Income • '.$by,
             'amount' => $validated['amount'],
             'is_positive' => true,
             'reference_id' => $income->id,
@@ -731,6 +766,7 @@ class FundController
             'title' => $income->title,
             'amount' => (float) $income->amount,
             'date' => $dateStr,
+            'paymentMode' => $mode->value,
         ], 'Other income recorded successfully', 201);
     }
 }
