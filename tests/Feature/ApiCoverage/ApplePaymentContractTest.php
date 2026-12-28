@@ -105,7 +105,7 @@ class ApplePaymentContractTest extends TestCase
         return [
             'wrong product' => [['productId' => 'some.other.product']],
             'wrong bundle' => [['bundleId' => 'com.example.other']],
-            'wrong environment' => [['environment' => 'Production']],
+            'wrong environment' => [['environment' => 'Xcode']],
             'revoked' => [['revocationDate' => Carbon::now()->subHour()]],
         ];
     }

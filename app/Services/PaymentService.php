@@ -425,7 +425,7 @@ class PaymentService
             $transaction['transactionId'] === '' => 'missing transaction id',
             $transaction['productId'] !== (string) config('services.apple_iap.product_id') => 'product mismatch',
             $transaction['bundleId'] !== (string) config('services.apple_iap.bundle_id') => 'bundle mismatch',
-            $transaction['environment'] !== $this->apple->environment() => 'environment mismatch',
+            ! in_array($transaction['environment'], ['Production', 'Sandbox'], true) => 'environment mismatch',
             $transaction['expiresDate'] === null => 'missing expiry',
             $user !== null && $transaction['revocationDate'] !== null => 'revoked',
             default => null,

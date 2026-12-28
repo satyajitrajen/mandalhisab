@@ -17,6 +17,9 @@ use Illuminate\Support\Facades\DB;
 
 class VarganiService
 {
+    /** Length of the vargani_entries.notes column. */
+    private const NOTES_MAX = 250;
+
     public function __construct(protected NotificationService $notifications) {}
 
     /**
@@ -141,8 +144,13 @@ class VarganiService
             $entry->is_cancelled = true;
             $entry->cancelled_at = now();
             $entry->cancelled_by_user_id = $userId;
-            if ($notes !== null) {
-                $entry->notes = $notes;
+            if (($notes = trim((string) $notes)) !== '') {
+                // Keep what was noted on the receipt beside the reason.
+                $entry->notes = mb_substr(
+                    'Cancelled: '.$notes.(filled($entry->notes) ? ' | '.$entry->notes : ''),
+                    0,
+                    self::NOTES_MAX
+                );
             }
             $entry->save();
 

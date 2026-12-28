@@ -27,6 +27,7 @@ class MemberContractTest extends TestCase
             'role' => $role,
             'is_active' => true,
             'is_default' => false,
+            'managed_login' => true,
             'joined_at' => now(),
         ]);
     }

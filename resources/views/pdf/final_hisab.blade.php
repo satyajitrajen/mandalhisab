@@ -34,27 +34,27 @@
         <tbody>
             <tr>
                 <td>Opening Balance</td>
-                <td class="text-right">{{ number_format($openingBalance, 2) }}</td>
+                <td class="text-right">{{ \App\Support\Rupees::format((float) $openingBalance, '') }}</td>
             </tr>
             <tr>
                 <td>Vargani Total</td>
-                <td class="text-right">{{ number_format($varganiTotal, 2) }}</td>
+                <td class="text-right">{{ \App\Support\Rupees::format((float) $varganiTotal, '') }}</td>
             </tr>
             <tr>
                 <td>Other Income Total</td>
-                <td class="text-right">{{ number_format($otherIncomeTotal, 2) }}</td>
+                <td class="text-right">{{ \App\Support\Rupees::format((float) $otherIncomeTotal, '') }}</td>
             </tr>
             <tr class="total-row">
                 <td>Total Income</td>
-                <td class="text-right">{{ number_format($totalIncome, 2) }}</td>
+                <td class="text-right">{{ \App\Support\Rupees::format((float) $totalIncome, '') }}</td>
             </tr>
             <tr>
                 <td>Total Expenses</td>
-                <td class="text-right">{{ number_format($totalExpenses, 2) }}</td>
+                <td class="text-right">{{ \App\Support\Rupees::format((float) $totalExpenses, '') }}</td>
             </tr>
             <tr class="total-row">
                 <td>Closing Balance</td>
-                <td class="text-right">{{ number_format($closingBalance, 2) }}</td>
+                <td class="text-right">{{ \App\Support\Rupees::format((float) $closingBalance, '') }}</td>
             </tr>
         </tbody>
     </table>

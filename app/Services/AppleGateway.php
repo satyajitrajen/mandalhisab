@@ -9,9 +9,15 @@ use Throwable;
 
 class AppleGateway
 {
-    protected const PRODUCTION_URL = 'https://api.storekit.itunes.apple.com';
-
-    protected const SANDBOX_URL = 'https://api.storekit-sandbox.itunes.apple.com';
+    /**
+     * Customers buy in the real store; TestFlight and Apple's reviewers buy in
+     * the test store. Apple's advice is to ask the real one first, and the
+     * other only when it does not know the transaction.
+     */
+    protected const STORES = [
+        'Production' => 'https://api.storekit.itunes.apple.com',
+        'Sandbox' => 'https://api.storekit-sandbox.itunes.apple.com',
+    ];
 
     public function isConfigured(): bool
     {
@@ -33,13 +39,19 @@ class AppleGateway
             throw new \RuntimeException('Apple IAP is not configured');
         }
 
-        try {
-            $response = Http::withToken($this->apiToken())
-                ->acceptJson()
-                ->timeout(15)
-                ->get($this->baseUrl().'/inApps/v1/transactions/'.rawurlencode($transactionId));
-        } catch (Throwable $e) {
-            throw new \RuntimeException('Apple transaction lookup failed: '.$e->getMessage(), 0, $e);
+        foreach (self::STORES as $environment => $url) {
+            try {
+                $response = Http::withToken($this->apiToken())
+                    ->acceptJson()
+                    ->timeout(15)
+                    ->get($url.'/inApps/v1/transactions/'.rawurlencode($transactionId));
+            } catch (Throwable $e) {
+                throw new \RuntimeException('Apple transaction lookup failed: '.$e->getMessage(), 0, $e);
+            }
+
+            if ($response->status() !== 404) {
+                break;
+            }
         }
 
         if (! $response->successful()) {
@@ -50,6 +62,9 @@ class AppleGateway
         $info = self::decodeJwsPayload($signed);
         if ($info === null) {
             throw new \RuntimeException('Apple returned an unreadable transaction');
+        }
+        if (($info['environment'] ?? '') !== $environment) {
+            throw new \RuntimeException("Apple's $environment store returned a transaction of another store");
         }
 
         return [
@@ -84,16 +99,6 @@ class AppleGateway
         }
 
         return is_array($decoded) ? $decoded : null;
-    }
-
-    public function environment(): string
-    {
-        return config('services.apple_iap.environment') === 'production' ? 'Production' : 'Sandbox';
-    }
-
-    protected function baseUrl(): string
-    {
-        return $this->environment() === 'Production' ? self::PRODUCTION_URL : self::SANDBOX_URL;
     }
 
     protected function apiToken(): string

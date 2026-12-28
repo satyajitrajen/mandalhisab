@@ -24,7 +24,7 @@
         @if($entry->mobile_number)
             <div class="row"><span class="label">Mobile:</span> <span>{{ $entry->mobile_number }}</span></div>
         @endif
-        <div class="row"><span class="label">Amount:</span> <span>Rs. {{ number_format($entry->amount, 2) }}</span></div>
+        <div class="row"><span class="label">Amount:</span> <span>{{ \App\Support\Rupees::format((float) $entry->amount, 'Rs. ') }}</span></div>
         <div class="row"><span class="label">Payment Mode:</span> <span>{{ $entry->payment_mode->value }}</span></div>
         <div class="row"><span class="label">Collector:</span> <span>{{ $entry->collector?->full_name ?? '—' }}</span></div>
         @if($entry->area)

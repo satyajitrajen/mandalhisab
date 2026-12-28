@@ -166,14 +166,14 @@ class MandalController
         }
 
         $validated = $request->validate([
-            'name' => ['nullable', 'string', 'max:255'],
-            'registrationNumber' => ['nullable', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'min:2', 'max:150'],
+            'registrationNumber' => ['nullable', 'string', 'max:100'],
             'establishedYear' => ['nullable', 'integer', 'min:1800', 'max:' . date('Y')],
-            'address' => ['nullable', 'string', 'max:500'],
-            'city' => ['nullable', 'string', 'max:100'],
-            'pincode' => ['nullable', 'string', 'size:6'],
+            'address' => ['nullable', 'string', 'min:5', 'max:500'],
+            'city' => ['nullable', 'string', 'min:2', 'max:100'],
+            'pincode' => ['nullable', 'string', 'regex:/^[1-9][0-9]{5}$/'],
             'wardNumber' => ['nullable', 'string', 'max:50'],
-            'contactNumber' => ['nullable', 'string', 'size:10'],
+            'contactNumber' => ['nullable', 'string', 'regex:/^[6-9][0-9]{9}$/'],
             'logoBase64' => ['nullable', 'string'],
             'upiId' => ['nullable', 'string', 'max:100'],
         ]);
@@ -233,6 +233,13 @@ class MandalController
             'logo_url' => $validated['logo_url'] ?? null,
             'upi_id' => $validated['upiId'] ?? null,
         ], fn ($v) => $v !== null));
+
+        // Optional details may be cleared: an empty value that was sent counts.
+        foreach (['registrationNumber' => 'registration_number', 'wardNumber' => 'ward_number', 'upiId' => 'upi_id'] as $field => $column) {
+            if ($request->exists($field) && ($validated[$field] ?? null) === null) {
+                $mandal->update([$column => null]);
+            }
+        }
 
         return $this->success([
             'id' => $mandal->id,

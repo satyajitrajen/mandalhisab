@@ -47,7 +47,6 @@ return [
 
     'apple_iap' => [
         'enabled' => env('APPLE_IAP_ENABLED', false),
-        'environment' => env('APPLE_IAP_ENVIRONMENT', 'sandbox'),
         'bundle_id' => env('APPLE_IAP_BUNDLE_ID'),
         'issuer_id' => env('APPLE_IAP_ISSUER_ID'),
         'key_id' => env('APPLE_IAP_KEY_ID'),

@@ -1,0 +1,22 @@
+{
+  "source_key": "synthetic-accounts-v1",
+  "users": [
+    {"id":"usr_c","full_name":"संकलक","username":"collector","phone":"9876543210","email":"collector@example.test","password":"$2y$10$FE9lg22.nXoLufco2IW6cO9pkWb0h9kZSmPAWwdK8g4xJ3OCHe412","default_language":"mr"},
+    {"id":"usr_t","full_name":"Treasurer","username":"treasurer","security_pin":"$2y$10$xG4uoKPTaXrwn4SQ284cJujII0zctWGLx4YCH/2VNYfHLXfYVfEGG","password":"$2y$10$FE9lg22.nXoLufco2IW6cO9pkWb0h9kZSmPAWwdK8g4xJ3OCHe412"},
+    {"id":"usr_admin","full_name":"Admin","username":"admin","password":"$2y$10$FE9lg22.nXoLufco2IW6cO9pkWb0h9kZSmPAWwdK8g4xJ3OCHe412"}
+  ],
+  "mandals": [
+    {"id":"mnd_one","name":"Ganesh Mandal","registration_paid_through":"2099-12-31"},
+    {"id":"mnd_two","name":"Another Mandal","registration_paid_through":"2020-01-01"}
+  ],
+  "mandal_members": [
+    {"id":"mm_1","managed_login":true,"mandal_id":"mnd_one","user_id":"usr_c","role":"COLLECTOR","is_active":true,"is_default":true},
+    {"id":"mm_2","managed_login":false,"mandal_id":"mnd_one","user_id":"usr_t","role":"TREASURER","is_active":true,"is_default":true},
+    {"id":"mm_3","managed_login":false,"mandal_id":"mnd_one","user_id":"usr_admin","role":"ADMIN","is_active":true,"is_default":true},
+    {"id":"mm_4","managed_login":false,"mandal_id":"mnd_two","user_id":"usr_admin","role":"ADMIN","is_active":true,"is_default":false}
+  ],
+  "festivals": [
+    {"id":"fest_one","mandal_id":"mnd_one","name":"Ganeshotsav","year":"2026","start_date":"2026-09-14","end_date":"2026-09-24","status":"ACTIVE","opening_balance":"0.00","budget_goal":"10000.50","is_locked":false}
+  ],
+  "registration_payments": []
+}

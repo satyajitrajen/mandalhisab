@@ -124,8 +124,8 @@ Route::prefix('v1')->group(function () {
         // Reads are ADMIN/TREASURER only (matches controller checks)
         Route::get('festivals/{festival}/funds/summary', [FundController::class, 'summary'])->middleware('role:ADMIN,TREASURER');
         Route::get('festivals/{festival}/funds/money-trail', [FundController::class, 'moneyTrail'])->middleware('role:ADMIN,TREASURER');
-        Route::get('festivals/{festival}/funds/handovers', [FundController::class, 'indexHandovers'])->middleware('role:ADMIN,TREASURER');
-        Route::get('funds/handovers/{handover}', [FundController::class, 'showHandover'])->middleware('role:ADMIN,TREASURER');
+        Route::get('festivals/{festival}/funds/handovers', [FundController::class, 'indexHandovers']); // others see only their own
+        Route::get('funds/handovers/{handover}', [FundController::class, 'showHandover']); // others see only their own
         Route::get('festivals/{festival}/funds/bank-accounts', [FundController::class, 'indexBankAccounts'])->middleware('role:ADMIN,TREASURER');
         Route::get('festivals/{festival}/other-income', [FundController::class, 'indexOtherIncome'])->middleware('role:ADMIN,TREASURER');
 
@@ -146,7 +146,8 @@ Route::prefix('v1')->group(function () {
         Route::get('mandals/{mandal}/members/{member}/financial-summary', [MemberController::class, 'financialSummary']);
         Route::post('mandals/{mandal}/members/{member}/deactivate', [MemberController::class, 'deactivate'])->middleware('idempotency');
         Route::post('mandals/{mandal}/members/{member}/reactivate', [MemberController::class, 'reactivate'])->middleware('idempotency');
-        Route::post('mandals/{mandal}/members/{member}/reset-login', [MemberController::class, 'resetLogin'])->middleware('idempotency');
+        // Not idempotent: that would keep the new password in the database.
+        Route::post('mandals/{mandal}/members/{member}/reset-login', [MemberController::class, 'resetLogin']);
 
         // Reports (specific routes must come before generic {reportType})
         Route::get('festivals/{festival}/reports/overview', [ReportController::class, 'overview']);

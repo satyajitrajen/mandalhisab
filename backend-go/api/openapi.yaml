@@ -1,0 +1,2096 @@
+openapi: 3.0.3
+info:
+  title: MandalHisab Go API
+  version: 2.0.0-dev
+  description: |
+    Contract for the Go service. Money writes use integer paise.
+    Profile and festival reads retain Flutter field names. Only the server chooses
+    account identity and grants roles. Inactive memberships have no access.
+servers:
+  - url: /api/v2
+security:
+  - bearer: []
+paths:
+  /auth/login:
+    post:
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [usernameOrPhone, password]
+              additionalProperties: false
+              properties:
+                usernameOrPhone: {type: string, description: Username or phone or email}
+                password: {type: string, format: password}
+                deviceToken: {type: string, description: Accepted for Flutter compatibility only}
+      responses:
+        '200':
+          description: Authenticated session
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - {$ref: '#/components/schemas/Tokens'}
+                          - type: object
+                            required: [user]
+                            properties:
+                              user: {$ref: '#/components/schemas/User'}
+        default: {$ref: '#/components/responses/Failure'}
+  /auth/token/refresh:
+    post:
+      operationId: rotateSession
+      security: []
+      description: Replace both tokens atomically. A consumed refresh token cannot be reused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [refreshToken]
+              properties:
+                refreshToken: {type: string}
+      responses:
+        '200':
+          description: New credentials
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Tokens'}
+        default: {$ref: '#/components/responses/Failure'}
+  /auth/logout:
+    post:
+      operationId: logout
+      responses:
+        '200':
+          description: Current session revoked
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Success'}
+        default: {$ref: '#/components/responses/Failure'}
+  /auth/me:
+    get:
+      operationId: getProfile
+      responses:
+        '200': {$ref: '#/components/responses/Profile'}
+        default: {$ref: '#/components/responses/Failure'}
+    patch:
+      operationId: changeProfile
+      description: A new email needs currentPassword.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: {type: string, maxLength: 80}
+                email: {type: string, maxLength: 190}
+                defaultLanguage: {type: string, enum: [en, mr]}
+                currentPassword: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/Profile'}
+        default: {$ref: '#/components/responses/Failure'}
+    delete:
+      operationId: scheduleDeletion
+      description: Deletes personal data after seven days unless cancelled. Financial records stay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              additionalProperties: false
+              properties:
+                password: {type: string}
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          scheduledFor: {type: string, format: date-time}
+                          daysRemaining: {type: integer}
+        default: {$ref: '#/components/responses/Failure'}
+  /mandals:
+    get:
+      operationId: memberships
+      responses:
+        '200':
+          description: Active memberships of the signed-in user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/Mandal'}
+        default: {$ref: '#/components/responses/Failure'}
+    post:
+      operationId: createMandal
+      description: Create an unpaid mandal administered by the caller. Returns 409 UNPAID_MANDAL while an earlier mandal has never been paid. Logos are not supported yet.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, address, city, pincode, contactNumber]
+              properties:
+                name: {type: string, minLength: 2, maxLength: 150}
+                address: {type: string, minLength: 5, maxLength: 500}
+                city: {type: string, minLength: 2, maxLength: 100}
+                pincode: {type: string, pattern: '^[1-9][0-9]{5}$'}
+                contactNumber: {type: string}
+                registrationNumber: {type: string, maxLength: 100}
+                wardNumber: {type: string, maxLength: 50}
+                upiId: {type: string, maxLength: 100}
+                establishedYear: {type: integer, minimum: 1800}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /mandals/{mandal}/select:
+    parameters:
+      - {$ref: '#/components/parameters/Mandal'}
+    post:
+      operationId: selectMandal
+      responses:
+        '200': {$ref: '#/components/responses/Profile'}
+        default: {$ref: '#/components/responses/Failure'}
+  /mandals/{mandal}/festivals:
+    parameters:
+      - {$ref: '#/components/parameters/Mandal'}
+    get:
+      operationId: festivals
+      responses:
+        '200':
+          description: Festivals for an active member of a paid mandal
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/Festival'}
+        default: {$ref: '#/components/responses/Failure'}
+    post:
+      operationId: createFestival
+      description: Admin or treasurer. Creates a new active festival with an empty ledger.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FestivalInput'}
+      responses:
+        '200':
+          description: New festival
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Festival'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/donations:
+    get:
+      operationId: Vargani_index
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+    parameters:
+      - {$ref: '#/components/parameters/Festival'}
+    post:
+      operationId: donate
+      description: Collectors, treasurers and admins. A matching retry returns the original donation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: {clientId: draft-1, donorName: Example, area: East, amountPaise: 50000, paymentMode: CASH, receiptType: DIGITAL}
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clientId, donorName, area, amountPaise, paymentMode, receiptType]
+              properties:
+                clientId: {$ref: '#/components/schemas/ClientID'}
+                donorName: {type: string, minLength: 1, maxLength: 120}
+                area: {type: string, minLength: 1, maxLength: 100}
+                mobileNumber: {type: string, description: Indian mobile number}
+                address: {type: string, maxLength: 500}
+                notes: {type: string, maxLength: 250}
+                amountPaise: {$ref: '#/components/schemas/Amount'}
+                paymentMode: {$ref: '#/components/schemas/Mode'}
+                receiptType: {type: string, enum: [DIGITAL, BOOK]}
+                bookId: {type: string, description: Required only for BOOK receipts}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/donations/{id}/cancel:
+    parameters:
+      - {$ref: '#/components/parameters/Festival'}
+      - {$ref: '#/components/parameters/Record'}
+    post:
+      operationId: cancelDonation
+      description: Admin or treasurer. Reverse once, keep the reason and retain the consumed number.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/expenses:
+    get:
+      operationId: Expense_index
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+    parameters:
+      - {$ref: '#/components/parameters/Festival'}
+    post:
+      operationId: createExpense
+      description: Admin or treasurer. Only paid expenses consume funds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clientId, title, amountPaise, paymentMode, status]
+              properties:
+                clientId: {$ref: '#/components/schemas/ClientID'}
+                title: {type: string, minLength: 1, maxLength: 150}
+                amountPaise: {$ref: '#/components/schemas/Amount'}
+                paymentMode: {$ref: '#/components/schemas/Mode'}
+                status: {type: string, enum: [PENDING, PAID]}
+                category: {$ref: '#/components/schemas/Category'}
+                paidTo: {type: string, maxLength: 120}
+                date: {type: string, format: date, description: Defaults to today in India}
+                notes: {type: string, maxLength: 250}
+                billPendingReason: {type: string, maxLength: 250}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/expenses/{id}/pay:
+    parameters:
+      - {$ref: '#/components/parameters/Festival'}
+      - {$ref: '#/components/parameters/Record'}
+    post:
+      operationId: payExpense
+      description: Admin or treasurer. The optional body says how and when the bill was paid; the paid day becomes the expense's date. Repeating the call changes nothing.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                paymentMode: {$ref: '#/components/schemas/Mode'}
+                date: {type: string, format: date}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/my-cash:
+    parameters:
+      - {$ref: '#/components/parameters/Festival'}
+    get:
+      operationId: myCash
+      description: Collector, treasurer or admin. Cash the signed-in person still holds, and cash they sent that awaits a decision. Amounts are integer paise.
+      responses:
+        '200':
+          description: The caller's own cash
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [heldPaise,waitingPaise]
+                        additionalProperties: {type: integer, format: int64}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/recipients:
+    parameters:
+      - {$ref: '#/components/parameters/Festival'}
+    get:
+      operationId: listRecipients
+      description: Active admins or treasurers with a PIN. The signed-in sender is listed only when nobody else manages the mandal.
+      responses:
+        '200':
+          description: Recipient list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/Recipient'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/ledger:
+    parameters:
+      - {$ref: '#/components/parameters/Festival'}
+      - {in: query, name: after, schema: {type: integer, format: int64, minimum: 0, default: 0}}
+      - {in: query, name: before, description: Newest first. Use 0 for the first page. Cannot be combined with after., schema: {type: integer, format: int64, minimum: 0}}
+      - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+    get:
+      operationId: ledger
+      description: Admin or treasurer. Signed changes in paise, ascending by ID, or newest first with before. Use the last ID as the exclusive cursor.
+      responses:
+        '200':
+          description: LedgerEntry list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/LedgerEntry'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/handovers:
+    parameters:
+      - {$ref: '#/components/parameters/Festival'}
+    get:
+      operationId: pendingHandovers
+      description: Pending handovers assigned to the signed-in admin or treasurer. With scope=all, the latest 500 of the festival.
+      parameters:
+        - {name: scope, in: query, schema: {type: string, enum: [all]}}
+      responses:
+        '200':
+          description: PendingHandover list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/PendingHandover'}
+        default: {$ref: '#/components/responses/Failure'}
+    post:
+      operationId: submitHandover
+      description: Reserve available collector cash. A PIN is required when the sender has one. The only manager of a mandal may name themselves; this needs their PIN, moves their own cash at once and answers ACCEPTED.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clientId, recipientId, amountPaise]
+              properties:
+                clientId: {$ref: '#/components/schemas/ClientID'}
+                recipientId: {type: string}
+                amountPaise: {$ref: '#/components/schemas/Amount'}
+                pin: {type: string, format: password}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/handovers/{id}/decision:
+    parameters:
+      - {$ref: '#/components/parameters/Festival'}
+      - {$ref: '#/components/parameters/Record'}
+    post:
+      operationId: decideHandover
+      description: Intended recipient with an active treasurer or admin role and valid PIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status, pin]
+              properties:
+                status: {type: string, enum: [ACCEPTED, REJECTED]}
+                pin: {type: string, pattern: '^[0-9]{4}$', format: password}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/dashboard:
+    parameters:
+      - {$ref: '#/components/parameters/Festival'}
+    get:
+      operationId: dashboard
+      description: Active paid members. Counts uncancelled receipts and paid expenses, including the opening balance once.
+      responses:
+        '200':
+          description: Current festival totals
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [festivalId,budgetGoalPaise,openingBalancePaise,collectionPaise,receiptCount,paidExpensesPaise,closingBalancePaise]
+                        properties:
+                          festivalId: {type: string}
+                          budgetGoalPaise: {type: integer, format: int64}
+                          openingBalancePaise: {type: integer, format: int64}
+                          collectionPaise: {type: integer, format: int64}
+                          otherIncomePaise: {type: integer, format: int64}
+                          receiptCount: {type: integer, format: int64}
+                          paidExpensesPaise: {type: integer, format: int64}
+                          closingBalancePaise: {type: integer, format: int64}
+              example:
+                success: true
+                statusCode: 200
+                data: {festivalId: fest_example, budgetGoalPaise: 0, openingBalancePaise: 0, collectionPaise: 50000, receiptCount: 1, paidExpensesPaise: 12000, closingBalancePaise: 38000}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/funds:
+    parameters:
+      - {$ref: '#/components/parameters/Festival'}
+    get:
+      operationId: balanceSummary
+      description: Admin or treasurer. Amounts are integer paise.
+      responses:
+        '200':
+          description: Cash and bank balances
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [collectorCashPaise,treasurerCashPaise,bankPaise,upiPaise]
+                        additionalProperties: {type: integer, format: int64}
+        default: {$ref: '#/components/responses/Failure'}
+  /public/receipts/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Record'}
+    get:
+      operationId: donorReceipt
+      security: []
+      description: Use the opaque receipt ID. Cancelled receipts return HTTP 404.
+      responses:
+        '200':
+          description: Public donation
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id: {type: string}
+                          receiptNumber: {type: integer}
+                          amountPaise: {$ref: '#/components/schemas/Amount'}
+                          mandalName: {type: string}
+                          festivalName: {type: string}
+                          donorName: {type: string}
+                          paymentMode: {$ref: '#/components/schemas/Mode'}
+                          issuedDate: {type: string, format: date}
+                          cancelled: {type: boolean}
+        default: {$ref: '#/components/responses/Failure'}
+  /auth/security-pin:
+    put:
+      operationId: setPin
+      description: Four digits. Requires an active manager in a paid mandal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                mandalId:
+                  type: string
+                currentPassword:
+                  type: string
+                  format: password
+                pin:
+                  type: string
+                  format: password
+              required:
+              - mandalId
+              - currentPassword
+              - pin
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /auth/password:
+    put:
+      operationId: changePassword
+      description: Revokes all sessions on success.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                currentPassword:
+                  type: string
+                  format: password
+                newPassword:
+                  type: string
+                  format: password
+              required:
+              - currentPassword
+              - newPassword
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /mandals/{mandal}/members:
+    parameters:
+    - name: mandal
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      operationId: Member_index
+      description: Filter with search, role, festivalId, page and limit (max 100).
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+    post:
+      operationId: Member_store
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                fullName:
+                  type: string
+                phone:
+                  type: string
+                role:
+                  type: string
+                area:
+                  type: string
+              required:
+              - fullName
+              - phone
+              - role
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /mandals/{mandal}/members/{member}:
+    parameters:
+    - name: mandal
+      in: path
+      required: true
+      schema:
+        type: string
+    - name: member
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      operationId: Member_show
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+    patch:
+      operationId: Member_update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                fullName:
+                  type: string
+                phone:
+                  type: string
+                area:
+                  type: string
+                role:
+                  type: string
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /mandals/{mandal}/members/{member}/deactivate:
+    parameters:
+    - name: mandal
+      in: path
+      required: true
+      schema:
+        type: string
+    - name: member
+      in: path
+      required: true
+      schema:
+        type: string
+    post:
+      operationId: Member_deactivate
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /mandals/{mandal}/members/{member}/reactivate:
+    parameters:
+    - name: mandal
+      in: path
+      required: true
+      schema:
+        type: string
+    - name: member
+      in: path
+      required: true
+      schema:
+        type: string
+    post:
+      operationId: Member_reactivate
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /mandals/{mandal}/members/{member}/reset-login:
+    parameters:
+    - name: mandal
+      in: path
+      required: true
+      schema:
+        type: string
+    - name: member
+      in: path
+      required: true
+      schema:
+        type: string
+    post:
+      operationId: Member_resetLogin
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /mandals/{mandal}/members/{member}/financial-summary:
+    parameters:
+    - name: mandal
+      in: path
+      required: true
+      schema:
+        type: string
+    - name: member
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      operationId: Member_financialSummary
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /festivals/{festival}/receipt-books:
+    parameters:
+    - name: festival
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      operationId: ReceiptBook_index
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+    post:
+      operationId: ReceiptBook_store
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                bookNumber:
+                  type: string
+                startNumber:
+                  type: integer
+                endNumber:
+                  type: integer
+                assignedToId:
+                  type: string
+              required:
+              - bookNumber
+              - startNumber
+              - endNumber
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /festivals/{festival}/receipt-books/{id}:
+    parameters:
+    - name: festival
+      in: path
+      required: true
+      schema:
+        type: string
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      operationId: ReceiptBook_show
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+    patch:
+      operationId: ReceiptBook_assign
+      description: Set exactly one of assignedToId or status (ACTIVE, LOST, COMPLETED,
+        CANCELLED).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                assignedToId:
+                  type: string
+                status:
+                  type: string
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /festivals/{festival}/donations/{id}:
+    parameters:
+    - name: festival
+      in: path
+      required: true
+      schema:
+        type: string
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      operationId: Vargani_show
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /festivals/{festival}/expenses/{id}:
+    parameters:
+    - name: festival
+      in: path
+      required: true
+      schema:
+        type: string
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      operationId: Expense_show
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+    patch:
+      operationId: changeExpense
+      description: Managers only. Missing fields stay unchanged. Changing a paid expense posts the difference to the ledger.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                title: {type: string, minLength: 1, maxLength: 150}
+                amountPaise: {$ref: '#/components/schemas/Amount'}
+                paymentMode: {$ref: '#/components/schemas/Mode'}
+                category: {$ref: '#/components/schemas/Category'}
+                paidTo: {type: string, maxLength: 120}
+                date: {type: string, format: date}
+                notes: {type: string, maxLength: 250}
+                billPendingReason: {type: string, maxLength: 250}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/reports/overview:
+    parameters:
+    - name: festival
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      operationId: Report_overview
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /festivals/{festival}/reports/final-hisab:
+    parameters:
+    - name: festival
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      operationId: Report_finalHisab
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /festivals/{festival}/reports/final-hisab/sign:
+    parameters:
+    - name: festival
+      in: path
+      required: true
+      schema:
+        type: string
+    post:
+      operationId: Report_signFinalHisab
+      description: PRESIDENT or TREASURER. Requires distinct signers on the same revision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                revision:
+                  type: integer
+                role:
+                  type: string
+                pin:
+                  type: string
+                  format: password
+              required:
+              - revision
+              - role
+              - pin
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /festivals/{festival}/reports/final-hisab/unlock:
+    parameters:
+    - name: festival
+      in: path
+      required: true
+      schema:
+        type: string
+    post:
+      operationId: Report_unlockFinalHisab
+      description: Super admin only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                revision:
+                  type: integer
+                reason:
+                  type: string
+                pin:
+                  type: string
+                  format: password
+              required:
+              - revision
+              - reason
+              - pin
+      responses:
+        '200':
+          description: Successful operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          $ref: '#/components/responses/Failure'
+  /auth/register:
+    post:
+      operationId: register
+      security: []
+      description: Create an account and optionally its first mandal, which starts unpaid. A mandal needs mandalName; mandalContactNumber is optional. Returns 409 ACCOUNT_EXISTS with field details when a login is taken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fullName, usernameOrPhone, email, password]
+              properties:
+                fullName: {type: string, minLength: 2, maxLength: 80}
+                usernameOrPhone: {type: string, description: Indian mobile number}
+                email: {type: string, format: email, maxLength: 190}
+                password: {type: string, format: password, minLength: 8, maxLength: 64, description: At least one letter and one number. At most 72 bytes.}
+                mandalName: {type: string, minLength: 2, maxLength: 150}
+                mandalContactNumber: {type: string, description: Optional. Must differ from the personal number}
+                defaultLanguage: {type: string, enum: [en, mr]}
+                deviceToken: {type: string, description: Accepted for Flutter compatibility only}
+                platform: {type: string, description: Accepted for Flutter compatibility only}
+      responses:
+        '200': {$ref: '#/components/responses/Session'}
+        default: {$ref: '#/components/responses/Failure'}
+  /auth/forgot-password:
+    post:
+      operationId: forgotPassword
+      security: []
+      description: Email a one-hour code to the account. The answer is the same whether or not the account exists or has an email address. At most five emails an hour for each account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [usernameOrPhone]
+              properties:
+                usernameOrPhone: {type: string, maxLength: 255}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /auth/reset-password:
+    post:
+      operationId: resetPassword
+      security: []
+      description: Use a code once, change the password and end every session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, newPassword]
+              properties:
+                token: {type: string, minLength: 32, maxLength: 128}
+                newPassword: {type: string, format: password, minLength: 8, maxLength: 64, description: At least one letter and one number. At most 72 bytes.}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /payments/create-order:
+    post:
+      operationId: createRegistrationOrder
+      description: Open a Razorpay order for an administrator, or reuse the open one. An order that was paid but never confirmed is settled first and returns alreadyPaid. Returns 409 PAYMENT_PENDING while a payment is being captured.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mandalId]
+              properties:
+                mandalId: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/Registration'}
+        default: {$ref: '#/components/responses/Failure'}
+  /payments/verify:
+    post:
+      operationId: verifyRegistration
+      description: Check the Razorpay signature and add one year. Repeating the call adds nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [razorpayOrderId, razorpayPaymentId, razorpaySignature]
+              properties:
+                razorpayOrderId: {type: string}
+                razorpayPaymentId: {type: string}
+                razorpaySignature: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/Registration'}
+        default: {$ref: '#/components/responses/Failure'}
+  /payments/apple/verify:
+    post:
+      operationId: verifyAppleRegistration
+      description: Look up an App Store transaction and extend the mandal to its expiry. One subscription pays for one mandal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [transactionId, mandalId]
+              properties:
+                transactionId: {type: string, pattern: '^[0-9]{1,64}$'}
+                mandalId: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/Registration'}
+        default: {$ref: '#/components/responses/Failure'}
+  /payments/apple/webhook:
+    post:
+      operationId: appleNotification
+      security: []
+      description: App Store Server Notifications V2. State is fetched from Apple. Unusable messages return 200. Returns 503 when Apple is unreachable so that it retries.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              required: [signedPayload]
+              properties:
+                signedPayload: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /config/app:
+    get:
+      operationId: appConfig
+      security: []
+      description: Registration price and the payment methods this server accepts.
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /mandals/{mandal}:
+    parameters: [{name: mandal, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: mandal
+      description: Any active member.
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id: {type: string}
+                          name: {type: string, maxLength: 150}
+                          address: {type: string, maxLength: 500}
+                          city: {type: string, maxLength: 100}
+                          pincode: {type: string}
+                          contactNumber: {type: string}
+                          registrationNumber: {type: string, maxLength: 100}
+                          wardNumber: {type: string, maxLength: 50}
+                          upiId: {type: string, maxLength: 100}
+                          establishedYear: {type: integer}
+                          hasLogo: {type: boolean}
+                          role: {type: string}
+                          registrationPaidThrough: {type: string, format: date}
+        default: {$ref: '#/components/responses/Failure'}
+    patch:
+      operationId: changeMandal
+      description: Administrators only. Missing fields stay unchanged. An empty string clears contactNumber, registrationNumber, wardNumber or upiId.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: {type: string, maxLength: 150}
+                address: {type: string, maxLength: 500}
+                city: {type: string, maxLength: 100}
+                pincode: {type: string}
+                contactNumber: {type: string}
+                registrationNumber: {type: string, maxLength: 100}
+                wardNumber: {type: string, maxLength: 50}
+                upiId: {type: string, maxLength: 100}
+                establishedYear: {type: integer}
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id: {type: string}
+                          name: {type: string, maxLength: 150}
+                          address: {type: string, maxLength: 500}
+                          city: {type: string, maxLength: 100}
+                          pincode: {type: string}
+                          contactNumber: {type: string}
+                          registrationNumber: {type: string, maxLength: 100}
+                          wardNumber: {type: string, maxLength: 50}
+                          upiId: {type: string, maxLength: 100}
+                          establishedYear: {type: integer}
+        default: {$ref: '#/components/responses/Failure'}
+  /mandals/{mandal}/archive:
+    parameters: [{name: mandal, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: archiveMandal
+      description: Administrators only. Hides the mandal from every member and keeps its records.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword]
+              additionalProperties: false
+              properties:
+                currentPassword: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /mandals/{mandal}/logo:
+    parameters: [{name: mandal, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: logo
+      responses:
+        '200':
+          description: File content
+          content:
+            image/png: {schema: {type: string, format: binary}}
+            image/jpeg: {schema: {type: string, format: binary}}
+        default: {$ref: '#/components/responses/Failure'}
+    put:
+      operationId: setLogo
+      description: Administrators only. At most 1 MB and 2048 pixels a side.
+      requestBody:
+        required: true
+        content:
+          image/png: {schema: {type: string, format: binary}}
+          image/jpeg: {schema: {type: string, format: binary}}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /mandals/{mandal}/areas:
+    parameters: [{name: mandal, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: areas
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: {type: string}
+                            mandalId: {type: string}
+                            name: {type: string}
+                            wardNumber: {type: string, nullable: true}
+                            createdAt: {type: string, format: date-time}
+        default: {$ref: '#/components/responses/Failure'}
+    post:
+      operationId: addArea
+      description: Administrators and treasurers.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name: {type: string, maxLength: 100}
+                wardNumber: {type: string, maxLength: 50}
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id: {type: string}
+                          mandalId: {type: string}
+                          name: {type: string}
+                          wardNumber: {type: string, nullable: true}
+                          createdAt: {type: string, format: date-time}
+        default: {$ref: '#/components/responses/Failure'}
+  /mandals/{mandal}/areas/{area}:
+    parameters: [{name: mandal, in: path, required: true, schema: {type: string}}, {name: area, in: path, required: true, schema: {type: string}}]
+    patch:
+      operationId: changeArea
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name: {type: string, maxLength: 100}
+                wardNumber: {type: string, maxLength: 50}
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id: {type: string}
+                          mandalId: {type: string}
+                          name: {type: string}
+                          wardNumber: {type: string, nullable: true}
+                          createdAt: {type: string, format: date-time}
+        default: {$ref: '#/components/responses/Failure'}
+    delete:
+      operationId: deleteArea
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}:
+    parameters: [{name: festival, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: festival
+      responses:
+        '200': {$ref: '#/components/responses/OneFestival'}
+        default: {$ref: '#/components/responses/Failure'}
+    patch:
+      operationId: changeFestival
+      description: Treasurers may change only the budget. A locked festival accepts only a new status. Other changes void a pending signature.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: {type: string, minLength: 2, maxLength: 150}
+                startDate: {type: string, format: date}
+                endDate: {type: string, format: date}
+                description: {type: string, maxLength: 500}
+                status: {type: string, enum: [ACTIVE, UPCOMING, COMPLETED]}
+                budgetGoal: {type: number, minimum: 0, description: Decimal rupees}
+      responses:
+        '200': {$ref: '#/components/responses/OneFestival'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/donations/{id}/signature:
+    parameters: [{name: festival, in: path, required: true, schema: {type: string}}, {name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: signature
+      responses:
+        '200':
+          description: File content
+          content:
+            image/png: {schema: {type: string, format: binary}}
+            image/jpeg: {schema: {type: string, format: binary}}
+        default: {$ref: '#/components/responses/Failure'}
+    put:
+      operationId: setSignature
+      description: Managers, or the donation's own collector. At most 1 MB.
+      requestBody:
+        required: true
+        content:
+          image/png: {schema: {type: string, format: binary}}
+          image/jpeg: {schema: {type: string, format: binary}}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/expenses/{id}/bill:
+    parameters: [{name: festival, in: path, required: true, schema: {type: string}}, {name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: bill
+      responses:
+        '200':
+          description: File content
+          content:
+            image/png: {schema: {type: string, format: binary}}
+            image/jpeg: {schema: {type: string, format: binary}}
+            application/pdf: {schema: {type: string, format: binary}}
+        default: {$ref: '#/components/responses/Failure'}
+    put:
+      operationId: setBill
+      description: Managers only. At most 5 MB.
+      requestBody:
+        required: true
+        content:
+          image/png: {schema: {type: string, format: binary}}
+          image/jpeg: {schema: {type: string, format: binary}}
+          application/pdf: {schema: {type: string, format: binary}}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/donations/export:
+    parameters: [{name: festival, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: exportDonations
+      description: Collectors get only their own donations.
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: File content
+          content:
+            text/csv: {schema: {type: string, format: binary}}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/expenses/export:
+    parameters: [{name: festival, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: exportExpenses
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: File content
+          content:
+            text/csv: {schema: {type: string, format: binary}}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/handovers/{id}:
+    parameters: [{name: festival, in: path, required: true, schema: {type: string}}, {name: id, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: handover
+      description: Managers and the collector who sent it.
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id: {type: string}
+                          senderId: {type: string}
+                          senderName: {type: string}
+                          recipientId: {type: string}
+                          recipientName: {type: string}
+                          amountPaise: {type: integer}
+                          status: {type: string, enum: [PENDING, ACCEPTED, REJECTED]}
+                          createdAt: {type: string, format: date-time}
+                          decidedAt: {type: string, format: date-time, nullable: true}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/other-income:
+    parameters: [{name: festival, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: otherIncome
+      description: Managers only.
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: {type: string}
+                            title: {type: string, maxLength: 150}
+                            amountPaise: {type: integer, minimum: 1, maximum: 999999999999999}
+                            date: {type: string, format: date}
+                            paymentMode: {type: string, enum: [CASH, UPI, CHEQUE, NET_BANKING]}
+                            notes: {type: string, maxLength: 250}
+                            authorId: {type: string}
+                            createdAt: {type: string, format: date-time}
+        default: {$ref: '#/components/responses/Failure'}
+    post:
+      operationId: addOtherIncome
+      description: Managers only. Cash goes to the treasurer. Repeat clientId to retry safely.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId, title, amountPaise, date]
+              additionalProperties: false
+              properties:
+                clientId: {type: string, maxLength: 128}
+                title: {type: string, maxLength: 150}
+                amountPaise: {type: integer, minimum: 1, maximum: 999999999999999}
+                date: {type: string, format: date}
+                paymentMode: {type: string, enum: [CASH, UPI, CHEQUE, NET_BANKING]}
+                notes: {type: string, maxLength: 250}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/transfers:
+    parameters: [{name: festival, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: transfers
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: {type: string}
+                            fromBucket: {type: string, enum: [CASH_TREASURER, BANK, UPI]}
+                            toBucket: {type: string, enum: [CASH_TREASURER, BANK, UPI]}
+                            bankAccountId: {type: string, nullable: true}
+                            amountPaise: {type: integer, minimum: 1, maximum: 999999999999999}
+                            notes: {type: string, maxLength: 250}
+                            authorId: {type: string}
+                            createdAt: {type: string, format: date-time}
+        default: {$ref: '#/components/responses/Failure'}
+    post:
+      operationId: transfer
+      description: Managers only. Collector cash moves only through a verified handover.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId, fromBucket, toBucket, amountPaise]
+              additionalProperties: false
+              properties:
+                clientId: {type: string, maxLength: 128}
+                fromBucket: {type: string, enum: [CASH_TREASURER, BANK, UPI]}
+                toBucket: {type: string, enum: [CASH_TREASURER, BANK, UPI]}
+                bankAccountId: {type: string, nullable: true}
+                amountPaise: {type: integer, minimum: 1, maximum: 999999999999999}
+                notes: {type: string, maxLength: 250}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/bank-accounts:
+    parameters: [{name: festival, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: bankAccounts
+      description: Account numbers are masked. The amount in the bank is bankPaise from funds.
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: {type: string}
+                            bankName: {type: string}
+                            accountNumber: {type: string}
+                            ifscCode: {type: string}
+                            accountType: {type: string, enum: [SAVINGS, CURRENT, FIXED_DEPOSIT]}
+                            upiId: {type: string, nullable: true}
+                            isActive: {type: boolean}
+        default: {$ref: '#/components/responses/Failure'}
+    post:
+      operationId: addBankAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bankName, accountNumber, ifscCode]
+              additionalProperties: false
+              properties:
+                bankName: {type: string, minLength: 2, maxLength: 100}
+                accountNumber: {type: string, pattern: '^[0-9]{9,18}$'}
+                ifscCode: {type: string, pattern: '^[A-Z]{4}0[A-Z0-9]{6}$'}
+                accountType: {type: string, enum: [SAVINGS, CURRENT, FIXED_DEPOSIT]}
+                upiId: {type: string, maxLength: 100}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/bank-accounts/{id}:
+    parameters: [{name: festival, in: path, required: true, schema: {type: string}}, {name: id, in: path, required: true, schema: {type: string}}]
+    patch:
+      operationId: changeBankAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                bankName: {type: string, maxLength: 100}
+                upiId: {type: string, maxLength: 100}
+                isActive: {type: boolean}
+      responses:
+        '200': {$ref: '#/components/responses/Posted'}
+        default: {$ref: '#/components/responses/Failure'}
+  /festivals/{festival}/reports/{type}:
+    parameters: [{name: festival, in: path, required: true, schema: {type: string}}, {name: type, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: report
+      description: type is collections, expenses, collectors, income-expense, cash or receipt-books. The last two show the current state and take no dates.
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          type: {type: string}
+                          from: {type: string}
+                          to: {type: string}
+                          rows: {type: array, items: {type: object, properties: {group: {type: string}, label: {type: string}, amountPaise: {type: integer}, count: {type: integer}}}}
+        default: {$ref: '#/components/responses/Failure'}
+  /auth/me/cancel-deletion:
+    post:
+      operationId: cancelDeletion
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /public/account-deletion-request:
+    post:
+      operationId: requestDeletion
+      security: []
+      description: Recorded for staff. It never deletes anything by itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phoneOrUsername]
+              additionalProperties: false
+              properties:
+                phoneOrUsername: {type: string, maxLength: 190}
+                mandalName: {type: string, maxLength: 150, nullable: true}
+                reason: {type: string, maxLength: 500, nullable: true}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /devices/token:
+    put:
+      operationId: registerDevice
+      description: Tied to the current session. Signing out ends it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [platform]
+              additionalProperties: false
+              properties:
+                deviceToken: {type: string, maxLength: 4096}
+                token: {type: string, description: Older name for deviceToken}
+                platform: {type: string, enum: [android, ios, web, windows, macos, linux, fuchsia]}
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /notifications:
+    get:
+      operationId: notifications
+      parameters:
+        - {name: unread, in: query, schema: {type: boolean}}
+        - {name: page, in: query, schema: {type: integer}}
+        - {name: limit, in: query, schema: {type: integer, maximum: 100}}
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          unread: {type: integer}
+                          items: {type: array, items: {type: object, properties: {id: {type: string}, title: {type: string}, body: {type: string}, type: {type: string}, referenceId: {type: string}, mandalId: {type: string}, festivalId: {type: string}, isRead: {type: boolean}, createdAt: {type: string, format: date-time}}}}
+        default: {$ref: '#/components/responses/Failure'}
+  /notifications/read-all:
+    post:
+      operationId: readAllNotifications
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /notifications/{id}/read:
+    parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+    patch:
+      operationId: readNotification
+      responses:
+        '200': {$ref: '#/components/responses/Done'}
+        default: {$ref: '#/components/responses/Failure'}
+  /app/version:
+    get:
+      operationId: appVersion
+      security: []
+      parameters:
+        - {name: version, in: query, schema: {type: string}}
+        - {name: buildNumber, in: query, schema: {type: integer}}
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Success'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          updateAvailable: {type: boolean}
+                          isForceUpdate: {type: boolean}
+                          latestVersion: {type: string}
+                          latestBuildNumber: {type: integer}
+                          minSupportedVersion: {type: string}
+                          downloadUrl: {type: string}
+                          apkSizeMb: {type: number}
+                          releaseTitleMarathi: {type: string}
+                          releaseTitleEnglish: {type: string}
+                          releaseNotesMarathi: {type: string}
+                          releaseNotesEnglish: {type: string}
+        default: {$ref: '#/components/responses/Failure'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    Mandal: {name: mandal, in: path, required: true, schema: {type: string}}
+    Festival: {name: festival, in: path, required: true, schema: {type: string}}
+    Record: {name: id, in: path, required: true, schema: {type: string}}
+  schemas:
+    Recipient:
+      type: object
+      required: [id,fullName,role]
+      properties:
+        id: {type: string}
+        fullName: {type: string}
+        role: {type: string, enum: [ADMIN,SUPER_ADMIN,TREASURER]}
+    PendingHandover:
+      type: object
+      required: [id,senderId,senderName,recipientId,amountPaise,status,createdAt]
+      properties:
+        id: {type: string}
+        senderId: {type: string}
+        senderName: {type: string}
+        recipientId: {type: string}
+        amountPaise: {$ref: '#/components/schemas/Amount'}
+        status: {type: string, enum: [PENDING]}
+        createdAt: {type: string, format: date-time}
+    LedgerEntry:
+      type: object
+      required: [id,actorId,kind,referenceId,createdAt,collectorDeltaPaise,treasurerDeltaPaise,bankDeltaPaise,upiDeltaPaise]
+      properties:
+        id: {type: integer, format: int64}
+        actorId: {type: string}
+        kind: {type: string, enum: [OPENING,DONATION,REVERSAL,HANDOVER,EXPENSE,EXPENSE_EDIT,INCOME,TRANSFER]}
+        about: {type: string, nullable: true, description: 'Receipt and donor, expense or income title, or who handed over'}
+        referenceId: {type: string}
+        createdAt: {type: string, format: date-time}
+        collectorDeltaPaise: {type: integer, format: int64}
+        treasurerDeltaPaise: {type: integer, format: int64}
+        bankDeltaPaise: {type: integer, format: int64}
+        upiDeltaPaise: {type: integer, format: int64}
+    Amount: {type: integer, format: int64, minimum: 1, maximum: 999999999999999}
+    Mode: {type: string, enum: [CASH, UPI, CHEQUE, NET_BANKING]}
+    ClientID: {type: string, minLength: 1, maxLength: 128, description: Stable for all attempts of one transaction}
+    Success:
+      type: object
+      required: [success,statusCode,data]
+      properties:
+        success: {type: boolean, enum: [true]}
+        statusCode: {type: integer, enum: [200]}
+    Tokens:
+      type: object
+      required: [accessToken,refreshToken,expiresIn]
+      properties:
+        accessToken: {type: string}
+        refreshToken: {type: string}
+        expiresIn: {type: integer, description: Access lifetime in seconds}
+    User:
+      type: object
+      required: [id,name,mandals,registrationPaymentRequired]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        username: {type: string, nullable: true}
+        email: {type: string, nullable: true}
+        phone: {type: string, nullable: true}
+        defaultLanguage: {type: string, enum: [mr,en]}
+        activeFestivalId: {type: string, nullable: true}
+        registrationPaymentRequired: {type: boolean}
+        registrationPaidThrough: {type: string, format: date, nullable: true}
+        unpaidMandal: {type: object, nullable: true}
+        mandals:
+          type: array
+          items: {$ref: '#/components/schemas/Mandal'}
+    Mandal:
+      type: object
+      required: [id,name,role,isDefault,registrationPaid]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        role: {type: string, enum: [MEMBER,COLLECTOR,TREASURER,ADMIN,SUPER_ADMIN]}
+        isDefault: {type: boolean}
+        contactNumber: {type: string, nullable: true}
+        registrationPaid: {type: boolean}
+        registrationPaidThrough: {type: string, format: date, nullable: true}
+    FestivalInput:
+      type: object
+      required: [name,year,startDate,endDate]
+      properties:
+        name: {type: string, minLength: 2, maxLength: 150}
+        year: {type: string, pattern: '^[0-9]{4}$'}
+        startDate: {type: string, format: date}
+        endDate: {type: string, format: date}
+        description: {type: string, nullable: true}
+        budgetGoal: {type: number, minimum: 0, description: Decimal rupees}
+        openingBalance: {type: number, minimum: 0, description: Decimal rupees carried over. Starts as treasurer cash.}
+    Festival:
+      allOf:
+        - {$ref: '#/components/schemas/FestivalInput'}
+        - type: object
+          required: [id,status,ledgerReady]
+          properties:
+            id: {type: string}
+            status: {type: string, enum: [ACTIVE, UPCOMING, COMPLETED]}
+            ledgerReady: {type: boolean, description: False until imported accounts reconcile}
+            mandalName: {type: string}
+            mandalId: {type: string}
+            otherIncome: {type: number, nullable: true}
+            totalCollection: {type: number, nullable: true}
+            totalExpense: {type: number, nullable: true}
+            closingBalance: {type: number, nullable: true}
+            isLocked: {type: boolean}
+    Category: {type: string, enum: [STAGE_MANDAP, SOUND_LIGHTING, MURTI_DECORATION, POOJA_PRASAD, SECURITY_LOGISTICS, MISCELLANEOUS]}
+  responses:
+    OneFestival:
+      description: Festival
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Success'}
+              - type: object
+                properties:
+                  data: {$ref: '#/components/schemas/Festival'}
+    Done:
+      description: Successful operation
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Success'}
+    Session:
+      description: Authenticated session
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Success'}
+              - type: object
+                properties:
+                  data:
+                    allOf:
+                      - {$ref: '#/components/schemas/Tokens'}
+                      - type: object
+                        required: [user]
+                        properties:
+                          user: {$ref: '#/components/schemas/User'}
+    Registration:
+      description: Registration status. create-order also returns the checkout fields.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Success'}
+              - type: object
+                properties:
+                  data:
+                    type: object
+                    required: [paid, active, renewable, paidThrough, mandalId, mandalName]
+                    properties:
+                      paid: {type: boolean}
+                      active: {type: boolean}
+                      renewable: {type: boolean, description: Paid but inside the renewal window}
+                      paidThrough: {type: string, format: date, nullable: true}
+                      mandalId: {type: string}
+                      mandalName: {type: string}
+                      alreadyPaid: {type: boolean}
+                      keyId: {type: string}
+                      orderId: {type: string, nullable: true}
+                      amountPaise: {type: integer}
+                      currency: {type: string}
+                      name: {type: string}
+                      description: {type: string}
+                      prefill: {type: object}
+                      themeColor: {type: string}
+    Profile:
+      description: Current user
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Success'}
+              - type: object
+                properties:
+                  data: {$ref: '#/components/schemas/User'}
+    Posted:
+      description: Accepted operation or matching retry
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Success'}
+              - type: object
+                properties:
+                  data:
+                    type: object
+                    required: [id,status]
+                    properties:
+                      id: {type: string}
+                      receiptNumber: {type: integer}
+                      receiptPath: {type: string}
+                      status: {type: string, enum: [ISSUED,CANCELLED,PENDING,ACCEPTED,REJECTED,PAID,ACTIVE,LOST,COMPLETED,SIGNED,LOCKED,UNLOCKED,RECEIVED,TRANSFERRED,INACTIVE,ATTACHED]}
+    Failure:
+      description: Invalid input (422), missing session (401), expired registration (402), denied (403), missing (404), conflict or lock (409), rate limit (429), internal error (500).
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [success,statusCode,error]
+            properties:
+              success: {type: boolean, enum: [false]}
+              statusCode: {type: integer}
+              error:
+                type: object
+                required: [code,message]
+                properties:
+                  code: {type: string}
+                  message: {type: string}
+                  details:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field: {type: string}
+                        issue: {type: string}
+          example: {success: false, statusCode: 409, error: {code: HISAB_LOCKED, message: The final hisab is locked.}}

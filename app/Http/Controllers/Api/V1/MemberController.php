@@ -12,10 +12,12 @@ use App\Models\Festival;
 use App\Models\Mandal;
 use App\Models\MandalMember;
 use App\Models\ReceiptBook;
+use App\Models\RefreshSession;
 use App\Models\User;
 use App\Models\VarganiEntry;
 use App\Services\CacheKeyService;
 use App\Traits\ApiResponse;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -276,7 +278,7 @@ class MemberController
 
         try {
             $created = DB::transaction(function () use ($validated, $mandal) {
-                $existingUser = User::where('phone', $validated['phone'])->first();
+                $existingUser = User::where('phone', $validated['phone'])->lockForUpdate()->first();
                 $temporaryPassword = null;
 
                 if ($existingUser) {
@@ -307,6 +309,7 @@ class MemberController
                     'area' => $validated['area'] ?? null,
                     'is_active' => true,
                     'is_default' => false,
+                    'managed_login' => $temporaryPassword !== null && $validated['role'] !== 'ADMIN',
                     'joined_at' => now(),
                 ]);
 
@@ -315,12 +318,12 @@ class MemberController
                     'temporaryPassword' => $temporaryPassword,
                 ];
             });
-        } catch (\RuntimeException $e) {
-            return $this->error('VALIDATION_FAILED', $e->getMessage(), 422);
         } catch (\Illuminate\Database\QueryException $e) {
-            // Raw DB messages can embed SQL; never echo them back.
+            // Before RuntimeException, its parent: a raw DB message can embed SQL.
             report($e);
             return $this->error('INTERNAL_ERROR', 'Could not create member', 500);
+        } catch (\RuntimeException $e) {
+            return $this->error('VALIDATION_FAILED', $e->getMessage(), 422);
         }
 
         CacheKeyService::clearMembers($mandal);
@@ -408,8 +411,9 @@ class MemberController
             }
 
             if ($memberRecord->user && $newPhone !== $memberRecord->user->phone) {
-                $phoneTaken = User::where('phone', $newPhone)
-                    ->where('id', '!=', $memberRecord->user_id)
+                // People sign in with either, so neither may be someone else's.
+                $phoneTaken = User::where('id', '!=', $memberRecord->user_id)
+                    ->where(fn ($q) => $q->where('phone', $newPhone)->orWhere('username', $newPhone))
                     ->exists();
                 if ($phoneTaken) {
                     return $this->error('VALIDATION_FAILED', 'This phone number is already in use', 422);
@@ -439,9 +443,22 @@ class MemberController
         }
 
         try {
-            DB::transaction(function () use ($memberRecord, $newFullName, $newPhone, $newRole, $validated, $newIsActive) {
+            DB::transaction(function () use ($user, $memberRecord, $newFullName, $newPhone, $newRole, $validated, $newIsActive) {
+                $account = User::whereKey($memberRecord->user_id)->lockForUpdate()->first();
+                $changesLogin = $account && (
+                    ($newPhone !== null && $newPhone !== $account->phone)
+                    || ($newFullName !== null && trim($newFullName) !== $account->full_name)
+                );
+                if ($changesLogin && $account->id !== $user->id && ! $memberRecord->loginIsManaged()) {
+                    throw new AuthorizationException('This person manages their own login, so their name and phone cannot be changed here.');
+                }
+
                 if ($newRole !== null) {
                     $memberRecord->role = MemberRole::from($newRole);
+                    // An admin's login is theirs for good, even if demoted later.
+                    if ($memberRecord->isAdmin()) {
+                        $memberRecord->managed_login = false;
+                    }
                 }
 
                 if (array_key_exists('area', $validated)) {
@@ -475,6 +492,12 @@ class MemberController
                     $memberRecord->setRelation('user', $memberUser->fresh());
                 }
             });
+        } catch (AuthorizationException $e) {
+            return $this->error('FORBIDDEN', $e->getMessage(), 403);
+        } catch (\Illuminate\Database\QueryException $e) {
+            // Raw DB messages can embed SQL; never echo them back.
+            report($e);
+            return $this->error('INTERNAL_ERROR', 'Could not update member', 500);
         } catch (\RuntimeException $e) {
             return $this->error('VALIDATION_FAILED', $e->getMessage(), 422);
         }
@@ -566,6 +589,7 @@ class MemberController
                     ->get()
                     ->map(fn ($e) => [
                         'id' => $e->id,
+                        'donorName' => $e->donor_name,
                         'timeText' => $e->created_at?->format('d M Y, h:i A'),
                         'amount' => (float) $e->amount,
                     ])
@@ -689,6 +713,7 @@ class MemberController
      * Re-issues a one-time temporary password for the member's user account
      * (ADMIN). The plain password is returned once so the admin can share it
      * with the member; it is stored hashed and cannot be retrieved later.
+     * Refused unless this mandal created the login: see loginIsManaged().
      */
     public function resetLogin(Request $request, $mandal, $member)
     {
@@ -714,8 +739,23 @@ class MemberController
         }
 
         $temporaryPassword = self::generateTemporaryPassword();
-        $memberRecord->user->password = $temporaryPassword;
-        $memberRecord->user->save();
+        $done = DB::transaction(function () use ($memberRecord, $temporaryPassword) {
+            // Adding this person elsewhere waits for the same lock.
+            $account = User::whereKey($memberRecord->user_id)->lockForUpdate()->first();
+            if (! $account || ! $memberRecord->loginIsManaged()) {
+                return false;
+            }
+            $account->update(['password' => $temporaryPassword]);
+            RefreshSession::where('user_id', $account->id)->delete();
+
+            return true;
+        });
+
+        if (! $done) {
+            return $this->error('FORBIDDEN', $memberRecord->user->email
+                ? 'This person manages their own login. Ask them to use Forgot Password on the login page.'
+                : 'This login cannot be reset here. Contact MandalHisab support.', 403);
+        }
 
         CacheKeyService::clearMembers($mandal);
 

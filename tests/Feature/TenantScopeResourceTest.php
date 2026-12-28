@@ -90,12 +90,14 @@ class TenantScopeResourceTest extends TestCase
         $ctx = $this->makeFestivalContext(MemberRole::COLLECTOR->value);
         $other = $this->makeFestivalContext(MemberRole::ADMIN->value, $ctx['user']);
         $handover = $this->makeHandover($ctx);
+        // Someone else's: people may open their own.
+        $handover->update(['from_user_id' => $this->makeTreasurerOf($ctx)->id]);
 
         $this->withHeaders($this->authHeaders($ctx['user'], ['X-Festival-Id' => $other['festival']->id]))
             ->getJson('/api/v1/funds/handovers/'.$handover->id)
             ->assertStatus(403);
 
-        $this->withHeaders($this->authHeaders($ctx['user']))
+        $this->flushHeaders()->withHeaders($this->authHeaders($ctx['user']))
             ->getJson('/api/v1/funds/handovers/'.$handover->id)
             ->assertStatus(403);
     }

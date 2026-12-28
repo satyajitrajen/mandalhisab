@@ -56,7 +56,8 @@ class ConfigController
             'appleIap' => [
                 'enabled' => app(\App\Services\AppleGateway::class)->isConfigured(),
                 'productId' => config('services.apple_iap.product_id'),
-                'environment' => config('services.apple_iap.environment', 'sandbox'),
+                // Purchases of both Apple stores are accepted. Kept for older apps.
+                'environment' => 'production',
             ],
             'fcm' => [
                 'enabled' => (bool) filter_var(config('services.fcm.enabled', false), FILTER_VALIDATE_BOOLEAN),

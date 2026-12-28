@@ -272,7 +272,7 @@ class VarganiController
             'receiptNumber' => $varganiModel->receipt_number,
             'mandalName' => $festival?->mandal?->name,
             'festivalName' => $festival
-                ? trim($festival->name.' '.($festival->year ?? ''))
+                ? \App\Support\FestivalTitle::of($festival->name, $festival->year)
                 : null,
             'donorName' => $varganiModel->donor_name,
             'mobileNumber' => $varganiModel->mobile_number,
@@ -304,8 +304,8 @@ class VarganiController
         $this->checkEntryOwnerOrTreasurer($vargani);
 
         $validated = $request->validate([
-            'notes' => ['nullable', 'string'],
-            'reason' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string', 'max:200'],
+            'reason' => ['nullable', 'string', 'max:200'],
         ]);
 
         try {
@@ -325,6 +325,7 @@ class VarganiController
             'receiptNumber' => $vargani->receipt_number,
             'isCancelled' => true,
             'cancelledAt' => $vargani->cancelled_at?->toIso8601String(),
+            'notes' => $vargani->notes,
         ], 'Vargani cancelled successfully');
     }
 
@@ -438,7 +439,7 @@ $this->checkMembership($vargani->festival);
             'paymentMode' => $entry->payment_mode->value,
             'area' => $entry->area,
             'date' => $entry->created_at?->format('Y-m-d'),
-            'festivalName' => $entry->festival->name . ' ' . $entry->festival->year,
+            'festivalName' => \App\Support\FestivalTitle::of($entry->festival->name, $entry->festival->year),
             'mandalName' => $entry->festival->mandal->name ?? null,
         ], 'Receipt details');
     }

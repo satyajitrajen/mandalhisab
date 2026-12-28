@@ -21,7 +21,7 @@
         <div class="row"><span class="label">Receipt No:</span> <span>{{ $vargani->receipt_number }}</span></div>
         <div class="row"><span class="label">Date:</span> <span>{{ $vargani->created_at?->format('d M Y') }}</span></div>
         <div class="row"><span class="label">Donor:</span> <span>{{ $vargani->donor_name }}</span></div>
-        <div class="row"><span class="label">Amount:</span> <span>Rs. {{ number_format($vargani->amount, 2) }}</span></div>
+        <div class="row"><span class="label">Amount:</span> <span>{{ \App\Support\Rupees::format((float) $vargani->amount, 'Rs. ') }}</span></div>
         <div class="row"><span class="label">Payment Mode:</span> <span>{{ $vargani->payment_mode->value }}</span></div>
         <div class="row"><span class="label">Area:</span> <span>{{ $vargani->area }}</span></div>
         <hr>

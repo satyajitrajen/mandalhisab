@@ -30,7 +30,7 @@ Key `.env` settings (see `.env.example` for the full list):
 | `JWT_SECRET`, `JWT_TTL`, `JWT_REFRESH_TTL` | Access/refresh token signing and lifetimes |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_REGISTRATION_AMOUNT_PAISE` | Yearly mandal registration fee checkout (Android) |
 | `REGISTRATION_RENEWAL_WINDOW_DAYS` | Days before expiry when a renewal can be paid (default 30) |
-| `APPLE_IAP_ENABLED`, `APPLE_IAP_ENVIRONMENT`, `APPLE_IAP_BUNDLE_ID`, `APPLE_IAP_ISSUER_ID`, `APPLE_IAP_KEY_ID`, `APPLE_IAP_PRIVATE_KEY_PATH`, `APPLE_IAP_PRODUCT_ID` | iOS yearly auto-renewable subscription via the App Store Server API (`.p8` key kept outside the repo) |
+| `APPLE_IAP_ENABLED`, `APPLE_IAP_BUNDLE_ID`, `APPLE_IAP_ISSUER_ID`, `APPLE_IAP_KEY_ID`, `APPLE_IAP_PRIVATE_KEY_PATH`, `APPLE_IAP_PRODUCT_ID` | iOS yearly auto-renewable subscription via the App Store Server API (`.p8` key kept outside the repo) |
 | `FIREBASE_ENABLED`, `FIREBASE_PROJECT_ID`, `FIREBASE_CREDENTIALS` | FCM push notifications (service-account JSON path) |
 | `QUEUE_CONNECTION` | Use `database` in production so pushes are delivered by the queue worker |
 | `APP_LATEST_VERSION`, `APP_MIN_SUPPORTED_VERSION`, `APP_FORCE_UPDATE` | In-app update prompts |
